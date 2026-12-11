@@ -6,6 +6,7 @@ import { standingRuleStats } from './brief';
 import { type HubContext, tx } from './context';
 import { seatHolderId } from './hub-state';
 import { insertMessage } from './messages';
+import { getProject } from './project';
 
 /** More active standing rules than this ask for compaction even when they all fit. */
 export const RULES_NUDGE_COUNT = 12;
@@ -18,12 +19,12 @@ function lastRulesNudgeAt(ctx: HubContext): number | null {
 }
 
 /**
- * The compaction nudge, run by every tick: while the seat is held and the active standing rules number more than
- * RULES_NUDGE_COUNT or do not all fit in the lead's brief, one message to the lead, at most once an hour. The message,
- * or null.
+ * The compaction nudge, run by every tick: while the project runs, the seat is held and the active standing rules
+ * number more than RULES_NUDGE_COUNT or do not all fit in the lead's brief, one message to the lead, at most once an
+ * hour. A paused project stays quiet, so that the message does not wake a holding runner lead. The message, or null.
  */
 export function nudgeRuleCompaction(ctx: HubContext): Message | null {
-  if (seatHolderId(ctx) === null) return null;
+  if (getProject(ctx).paused || seatHolderId(ctx) === null) return null;
   const last = lastRulesNudgeAt(ctx);
   if (last !== null && ctx.now() - last < RULES_NUDGE_INTERVAL_MS) return null;
   const stats = standingRuleStats(ctx);

@@ -3,6 +3,7 @@ import { api } from '../api';
 import { ErrorBox, EventList, Loading, PageHead } from '../components';
 import { EVENT_CATEGORIES, type EventCategory, categoryOf, mergeEvents } from '../format';
 import { useData } from '../hooks';
+import { hasMore } from '../lists';
 import { useRecentEvents } from '../live';
 import { inTimelineSubject, routeHref, timelineQuery } from '../route';
 
@@ -57,7 +58,7 @@ export function TimelineView({ subject }: { subject?: string }) {
       </div>
       <section className="card">
         <EventList events={shown} limit={limit} />
-        {history.data.length === limit && limit < MAX ? (
+        {hasMore(history.data.length, events.length, limit, MAX) ? (
           <div className="row">
             <button onClick={() => setLimit(Math.min(MAX, limit + PAGE))}>Show more</button>
           </div>

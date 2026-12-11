@@ -67,7 +67,7 @@ import {
 } from '../format';
 import { useAction, useData, useNow } from '../hooks';
 import { useHub } from '../hub';
-import { LIST_PAGE } from '../lists';
+import { LIST_PAGE, chatOrder, lastOf } from '../lists';
 import { RunnerActions } from '../RunnerActions';
 import { routeHref } from '../route';
 
@@ -181,7 +181,7 @@ export function TaskView({ id }: { id: string }) {
           {task.currentAttempt ? <CurrentLog attemptId={task.currentAttempt} /> : null}
           <Section title="Thread">
             {threadMessages.data ? (
-              <MessageList messages={threadMessages.data} limit={messageLimit} />
+              <MessageList messages={chatOrder(threadMessages.data)} limit={messageLimit} />
             ) : threadMessages.error ? (
               <ErrorBox error={threadMessages.error} onRetry={threadMessages.reload} />
             ) : <Loading />}
@@ -824,13 +824,15 @@ function stepTitle({ from, to }: Pick<NoteGroup, 'from' | 'to'>): string {
 
 /**
  * Each step from one attempt to the next (design 6.8): what the attempt left, its handoff and any late work, beside
- * how its successor read it back in its restatement, so a person sees at a glance whether the handoff landed.
+ * how its successor read it back in its restatement, so a person sees at a glance whether the handoff landed. The
+ * newest LIST_PAGE steps until "Show more".
  */
 function Handoffs({ groups }: { groups: NoteGroup[] }) {
+  const [limit, setLimit] = useState(LIST_PAGE);
   return (
     <Section title="Handoffs" className="handoffs">
       <ol className="note-steps">
-        {groups.map((group) => (
+        {lastOf(groups, limit).map((group) => (
           <li key={`${group.from}:${group.to}`} className="note-step">
             <h3 className="note-step-head">{stepTitle(group)}</h3>
             <div className="note-columns">
@@ -862,6 +864,7 @@ function Handoffs({ groups }: { groups: NoteGroup[] }) {
           </li>
         ))}
       </ol>
+      {groups.length > limit ? <button onClick={() => setLimit(limit + LIST_PAGE)}>Show more</button> : null}
     </Section>
   );
 }

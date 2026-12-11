@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { buildBrief, standingRuleStats } from '../src/brief';
 import { tx } from '../src/context';
 import { listMessages, removeStandingRule, sendMessage } from '../src/messages';
+import { setPaused } from '../src/project';
 import { nudgeRuleCompaction } from '../src/rule-compaction';
 import { runTick } from '../src/scheduler';
 import { addAgent, createTestContext } from './helpers';
@@ -65,5 +66,17 @@ describe('standing rule compaction', () => {
     expect(standingRuleStats(ctx)).toMatchObject({ count: 0, characters: 0, shown: 0 });
     expect(nudgeRuleCompaction(ctx)).toBeNull();
     expect(listMessages(ctx, { target: 'lead' })).toEqual([]);
+  });
+
+  test('a paused project sends nothing, even through the tick; resuming sends the message', () => {
+    const { ctx } = createTestContext();
+    addAgent(ctx, 'alice', 'lead');
+    for (let i = 0; i < 13; i++) rule(ctx, 'Short');
+    setPaused(ctx, true, 'user:alice');
+    expect(nudgeRuleCompaction(ctx)).toBeNull();
+    runTick(ctx);
+    expect(listMessages(ctx, { target: 'lead' }).filter((message) => message.from === 'system')).toEqual([]);
+    setPaused(ctx, false, 'user:alice');
+    expect(nudgeRuleCompaction(ctx)?.body).toContain('There are 13 active standing rules');
   });
 });
