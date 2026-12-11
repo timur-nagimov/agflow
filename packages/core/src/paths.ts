@@ -51,14 +51,34 @@ export function patternPrefix(pattern: string): string {
  * Conservative overlap test for owned-path patterns. Any path matching a pattern starts with that
  * pattern's literal prefix, so two patterns can only share a path when one prefix starts with the
  * other. A pattern that cannot be reasoned about has the empty prefix, which overlaps everything.
- * The test may flag pairs that cannot actually collide, but it never misses a real overlap.
+ * The test may flag pairs that cannot actually collide, but it never misses a real overlap. An
+ * exclusive resource (@game) is no path: it overlaps only the same resource, whatever its case.
  */
 export function pathsOverlap(a: readonly string[], b: readonly string[]): boolean {
   return a.some((x) =>
     b.some((y) => {
+      if (isExclusiveResource(x) || isExclusiveResource(y)) return x.toLowerCase() === y.toLowerCase();
       const px = patternPrefix(x);
       const py = patternPrefix(y);
       return px.startsWith(py) || py.startsWith(px);
     }),
   );
+}
+
+/**
+ * An exclusive resource: an owned-path entry that names a thing outside git, such as @game (the team's game token) or
+ * @payments (a service on a stand), which one task at a time may use. It is not a path: protected-path rules and the
+ * task's files ignore it, and two tasks that name the same one never run at once.
+ */
+export const EXCLUSIVE_RESOURCE = /^@[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** Whether an owned-path entry names an exclusive resource (EXCLUSIVE_RESOURCE): it starts with "@". */
+export function isExclusiveResource(entry: string): boolean {
+  return entry.startsWith('@');
+}
+
+/** The exclusive resources two lists of owned paths both name, case-insensitively; none for two lists of files. */
+export function sharedResources(a: readonly string[], b: readonly string[]): string[] {
+  const names = new Set(b.filter(isExclusiveResource).map((entry) => entry.toLowerCase()));
+  return a.filter((entry) => isExclusiveResource(entry) && names.has(entry.toLowerCase()));
 }

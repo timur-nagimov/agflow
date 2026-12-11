@@ -189,6 +189,8 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
   `main` and tells people and the lead where `main` stands; Resume in the web UI goes on, and a mistyped deadline
   pauses the run at that time ([At the deadline](docs/deploy-hub.md#at-the-deadline)). The hub is the one
   `agflow login` signed in to, or `--hub <url>`.
+- **`--format game|ops`** seeds a game bot or an ops repository in place of a product, and sets the project's
+  format ([Formats](#formats-product-game-and-ops)).
 - **A project with tasks.** Before it changes anything, `agflow start` asks
   `This replaces the hub's project <name> (<n> tasks); its database is archived. Continue? [y/N]`. Without a
   terminal it refuses, unless `--yes` is given, which also skips the question. A project with no task is replaced
@@ -197,6 +199,36 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
 The operator token is read from `AGFLOW_OPERATOR_TOKEN`, then from the Keychain item `agflow-operator`, then from
 `~/.agflow/operator-token` (mode 600). Whoever holds it can replace the hub's project, so prefer the Keychain. A
 runner of an older agflow, which does not hear the project from the hub, keeps the old repository until it restarts.
+
+### Formats: product, game and ops
+
+agflow was made for one hackathon format, a product built from a spec for a jury. `agflow start --format` picks one of
+three, and people change it later on the web Goal page (or with `PUT /api/project/format`, `{"format": "game"}`):
+
+- **product** (the default): as above. The lead plans a skeleton task, a checklist of the spec's requirements and,
+  once the spec is covered, defects, tests, demo polish and features; the hub runs demo checks.
+- **game**: a bot plays an online game through the organisers' API and the leaderboard score is all that counts. The
+  seed's AGENTS.md lays out an API client, the bot loop, strategies, `logs/` (ignored by git) and `docs/games/` for
+  reports, and `scripts/play.sh` plays on the server `GAME_URL` names with the token in `GAME_TOKEN`; the check runs
+  the offline tests. The lead plans a skeleton (client, logging bot loop, play script, offline tests, a simulator or
+  log replay), keeps one player task running, changes strategy on evidence from the games, and points the bot at the
+  final server before the final rounds. No demo checks.
+- **ops**: the team's stand is production and its uptime is scored while failures are injected. The seed holds
+  AGENTS.md for runbooks and scripts, `docs/STATE.md` (the stand as the team knows it) and a check that only reads the
+  scripts' shell syntax (`bash -n`); each task logs its changes in `docs/ops-log/<task id>.md`, one file per task so
+  their merges never conflict. The lead plans a survey, two or three watch tasks and tasks of kind `ops`, and fixes in
+  the order restore, cause, recurrence, alert. No demo checks, and no stack rule unless `--stack` is given.
+
+The format changes only the lead's guide (the game and ops lines take the place of the product-only ones, so its brief
+does not grow) and the idle nudge's planning order, the seeds and the demo check; the hub stores it as
+`project.format_set` events, without a migration. A change tells the lead to read its brief again (`get_brief`).
+
+**Tasks of kind `ops`** do their work on a live system (a game server, a stand) rather than in the repository. Their
+worker hears that it acts on the live stand: change only what the contract names, write how to undo each change
+before making it, check the service's health and traffic after it, and log it in `docs/ops-log/<task id>.md`. The hub
+never sends an ops task to an agent review (`AGFLOW_REVIEW`), and with `AGFLOW_AUTO_ACCEPT` it accepts one whose check
+passed even when the check ran no tests. A lead on a runner of an older release (before runner protocol 6), whose
+bridge does not know the kind, is told to plan such work as kind `code`.
 
 ## Secrets, models and effort
 
@@ -309,6 +341,14 @@ Protected paths are matched case-insensitively. The runner restores them before 
 | Agent configuration | `.claude/**`, `.codex/**`, `.mcp.json`, `.agents/**`, `.agflow/**` (except untracked `.agflow/run/`), `.husky/**`, `.pre-commit-config.yaml`, `lefthook.yml`, `.envrc`, `.devcontainer/**`, `.vscode/**`, `.idea/**`, `.npmrc`, `.yarnrc*`, `bunfig.toml`, `.tool-versions` | None for runner agents; tasks owning these paths are for people/live chats. |
 | People only | `.github/workflows/**`, `.gitlab-ci.yml`, `.gitlab/**`, `.env*`, `*.pem`, `*.key`, `.gitmodules`, `.gitattributes` | A person created the task and its owned paths explicitly include them. |
 | Curators only | `AGENTS.md`, `CLAUDE.md` at any depth | A task of kind `curation`. |
+
+**Exclusive resources.** An owned path that starts with `@`, such as `@game` (the team's game token) or `@payments` (a
+service on a stand), names a thing outside git that one task at a time may use: `@` and a name of letters, digits, `.`,
+`_` or `-`. No protected-path rule reads it, and it earns no exemption. Two tasks that name the same one never run at
+once; names compare without case (`@Game` is `@game`), and a resource never overlaps a file path or glob. A task holds
+its resources only while it is claimed or working, or a person took it over or stopped it: once it submits, the next
+task that names them may start, while its files stay held until its work is in. A runner worker's task pack lists them
+under "Exclusive resources you hold", apart from its owned paths.
 
 **Greenfield files.** On a runner with the open profile, agents may change `.env*` files, `.gitattributes`, `.github/workflows/**`, `bunfig.toml`, `.npmrc`, `.tool-versions`, `.agflow/config.json`, `AGENTS.md` and `CLAUDE.md` in any task. The rest of `.agflow/` stays protected. A task whose owned paths include these files goes only to such a runner, instead of to live chats.
 

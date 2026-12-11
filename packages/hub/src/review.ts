@@ -219,7 +219,8 @@ export function reviewContract(
 
 /**
  * Creates the review of a submission whose check passed, in place of the hub's accept (recordSuccess, AGFLOW_REVIEW):
- * for a task an agent or a person created, the first time one of its submissions passes, while the open-task limit
+ * for a task an agent or a person created, but not of kind ops, whose work on a live system a reviewer cannot redo
+ * from its branch, the first time one of its submissions passes, while the open-task limit
  * allows one more task (the hourly limit, which the lead may reach, does not hold reviews). The review starts at the
  * submitted head, and prefers the vendor other than the author's while a runner offers it. It runs inside a runner
  * event's transaction, where a throw would reject the event for good, so any failure is caught and leaves no review,
@@ -233,7 +234,9 @@ export function requestReview(
   headSha: string | null,
 ): boolean {
   const branch = task.branch;
-  if (!ctx.config.review || task.createdBy === 'system' || branch === null || headSha === null) return false;
+  if (!ctx.config.review || task.createdBy === 'system' || task.kind === 'ops' || branch === null || headSha === null) {
+    return false;
+  }
   try {
     if (everReviewed(ctx, task.id) || creationGuard(ctx, 1, false) !== null) return false;
     const other = OTHER[attempt.vendor];

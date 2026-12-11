@@ -18,6 +18,7 @@ import type {
   MessageView,
   NewTaskInput,
   Project,
+  ProjectFormat,
   Runner,
   RunnerSettings,
   SearchResult,
@@ -145,6 +146,9 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     status: () => request<HubStatus>('GET', '/api/status'),
     setPaused: (paused: boolean) => request<Project>('POST', '/api/project/pause', { paused }),
     setRunnerLeads: (runnerLeads: boolean) => request<Project>('PATCH', '/api/project', { runnerLeads }),
+    format: async () => (await request<{ format: ProjectFormat }>('GET', '/api/project/format')).format,
+    setFormat: async (format: ProjectFormat) =>
+      (await request<{ format: ProjectFormat }>('PUT', '/api/project/format', { format })).format,
 
     goal: () => request<GoalState>('GET', '/api/goal'),
     goalHistory: async () => (await request<{ versions: GoalVersion[] }>('GET', '/api/goal/history')).versions,

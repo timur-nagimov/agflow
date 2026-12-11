@@ -20,6 +20,7 @@ import { useAction, useData } from '../hooks';
 import { useHub } from '../hub';
 import { routeHref } from '../route';
 import { AgentLevelsCard, SecretsCard } from './AgentSettings';
+import { FormatSelector } from './FormatSelector';
 
 export function GoalView() {
   const { status, peopleSeen, markPeopleSeen } = useHub();
@@ -76,6 +77,7 @@ export function GoalView() {
         </Empty>
       )}
       {status.data ? <Lead seat={status.data.leadSeat} paused={status.data.project.paused} onChange={status.reload} /> : null}
+      <FormatSelector />
       <AgentLevelsCard />
       <SecretsCard />
       {forPeople.length > 0 ? (

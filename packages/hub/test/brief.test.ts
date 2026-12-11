@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type Agent, PRIORITY_HELP, TEST_ACCOUNT_ID, type Task, quoteLines } from '@agflow/core';
+import { type Agent, PRIORITY_HELP, SPEC_LEVELS_PROTOCOL, TEST_ACCOUNT_ID, type Task, quoteLines } from '@agflow/core';
 import { grantFetch, revokeFetch } from '../src/agent-fetch';
 import { getAgent } from '../src/agents';
 import { updateAttempt } from '../src/attempt-store';
@@ -863,7 +863,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
       expect([part, live.includes(part)]).toEqual([part, false]);
     }
     const { ctx: other } = createTestContext();
-    const runner = section(buildBrief(other, addRunnerLead(other).agent), '## Your duties as lead');
+    const held = addRunnerLead(other);
+    // addRunner's runner speaks protocol 1: an older runner's bridge knows neither field, so its lead hears no line.
+    const old = section(buildBrief(other, held.agent), '## Your duties as lead');
+    expect(old).not.toContain(LEAD_LEVELS_LINE);
+    other.db.query('UPDATE runners SET protocol = $p WHERE id = $id').run({ p: SPEC_LEVELS_PROTOCOL, id: held.agent.runnerId });
+    const runner = section(buildBrief(other, held.agent), '## Your duties as lead');
     // Both end with the model and effort line, after the runner lead's own lines.
     expect(live).toEndWith(`\n${LEAD_LEVELS_LINE}`);
     expect(runner).toEndWith(`\n${LEAD_LEVELS_LINE}`);

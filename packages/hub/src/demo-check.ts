@@ -8,6 +8,7 @@ import { findAttempt } from './attempt-store';
 import { type HubContext, tx } from './context';
 import { insertMessage } from './messages';
 import { getProject } from './project';
+import { projectFormat } from './project-format';
 import { findTask } from './task-store';
 import { createTasks, creationGuard } from './tasks';
 
@@ -133,11 +134,12 @@ const LAST_HOUR_MS = 60 * 60_000;
  * Creates the next demo check when it is due (AGFLOW_DEMO_CHECK_EVERY): at least that many tasks done since the last
  * check was created, or one in the last hour before the deadline, none still open, and room under the task limits. Its
  * vendor hint is the vendor that implemented fewer of the last tasks done, so the other model checks the work. The
- * lead is told what to do with it. Returns the new task, or null.
+ * lead is told what to do with it. Only a project of format product gets one. Returns the new task, or null.
  */
 export function ensureDemoCheck(ctx: HubContext): Task | null {
   const configured = ctx.config.demoCheckEvery ?? 0;
-  if (configured <= 0) return null;
+  // A jury runs a product; a game's score and a stand's uptime are their own checks.
+  if (configured <= 0 || projectFormat(ctx) !== 'product') return null;
   const { deadlineAt } = getProject(ctx);
   const left = deadlineAt === null ? null : deadlineAt - ctx.now();
   const every = left !== null && left > 0 && left <= LAST_HOUR_MS ? 1 : configured;

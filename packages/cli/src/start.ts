@@ -6,7 +6,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { DeadlineInputSchema, type OperatorProject, type ProjectResetResult } from '@agflow/core';
+import {
+  DeadlineInputSchema,
+  type OperatorProject,
+  type ProjectFormat,
+  ProjectFormatSchema,
+  type ProjectResetResult,
+} from '@agflow/core';
 import { type ParsedArgs, UsageError, listFlag, stringFlag } from './args';
 import { loadCredentials } from './credentials';
 import type { FetchFn } from './hub-client';
@@ -24,6 +30,8 @@ export const START_HELP = `  agflow start --spec <file or URL> [--spec ...] --re
                [--deadline <ISO 8601 with a zone, e.g. ${DEADLINE_EXAMPLE}, or +36h>] [--hub <url>] [--yes]
                                 Seed a repository with the spec and make it the hub's project; --yes replaces
                                 a hub project that has tasks without asking
+               [--format product|game|ops]
+                                The hackathon's format: product (the default), a game bot, or live operations
 `;
 
 export interface StartDeps extends OperatorTokenDeps {
@@ -106,8 +114,25 @@ export function parseDeadline(value: string | undefined, now: number): string | 
 const readable = (deadline: string | null): string =>
   deadline === null ? 'none' : `${deadline.slice(0, 16).replace('T', ' ')} UTC`;
 
-/** The goal agflow start sets: all of SPEC.md first, then better work until the deadline. */
-export function startGoal(stack: string | null, deadline: string | null): string {
+/**
+ * The goal agflow start sets: all of SPEC.md first, then better work until the deadline; for a game, the best score;
+ * for ops, the stand's uptime.
+ */
+export function startGoal(stack: string | null, deadline: string | null, format: ProjectFormat = 'product'): string {
+  if (format === 'game') {
+    return (
+      "Build a bot that plays the game SPEC.md describes (it is in the repository root) through the organisers' API, " +
+      `and raise the team's leaderboard score until the deadline. Stack: ${describeStack(stack)}. Deadline: ` +
+      `${readable(deadline)}.`
+    );
+  }
+  if (format === 'ops') {
+    return (
+      'Keep the stand SPEC.md describes (it is in the repository root) up until the deadline: restore service ' +
+      'whenever it fails, then find and fix the cause, and add the logs and alerts that would have shown it. ' +
+      `Deadline: ${readable(deadline)}.`
+    );
+  }
   return (
     `Implement SPEC.md completely (it is in the repository root). Stack: ${describeStack(stack)}. ` +
     `Deadline: ${readable(deadline)}. When SPEC.md is covered, keep improving the product (defects, tests, demo ` +
@@ -125,6 +150,14 @@ export function stackRule(stack: string | null): string {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** --format: product unless given. */
+export function parseFormat(value: string | undefined): ProjectFormat {
+  if (value === undefined) return 'product';
+  const parsed = ProjectFormatSchema.safeParse(value);
+  if (!parsed.success) throw new UsageError('--format must be product, game or ops');
+  return parsed.data;
 }
 
 /** Runs a command and gives its output; a failure throws with what the command said. */
@@ -269,6 +302,7 @@ export async function startCommand(args: ParsedArgs, io: Io, deps: StartDeps = d
     );
   }
   const deadline = parseDeadline(stringFlag(args, 'deadline'), deps.now());
+  const format = parseFormat(stringFlag(args, 'format'));
   const stack = stringFlag(args, 'stack')?.trim() || null;
   const name = stringFlag(args, 'name')?.trim() || repo.name;
   // Asked before anything is made: the seed goes on the branch the hub's attempts start from (AGFLOW_MAIN_BRANCH), and
@@ -286,7 +320,7 @@ export async function startCommand(args: ParsedArgs, io: Io, deps: StartDeps = d
       sources.map((source, index) => readSpec(source, index, { env: deps.env, run: deps.run, tmp })),
     );
     prepareGithub(deps, repo, args.flags.create === true, listFlag(args, 'collaborator'), io);
-    const files = seedFiles({ name, stack, specs });
+    const files = seedFiles({ name, stack, specs, format });
     const message = `Start ${name}: the spec, AGENTS.md and the scripts`;
     const seeded = seedRepository(deps, { url: repo.url, branch: mainBranch }, files, join(tmp, 'repo'), message);
     const at = `${seeded.branch} at ${seeded.sha.slice(0, 7)}`;
@@ -296,12 +330,16 @@ export async function startCommand(args: ParsedArgs, io: Io, deps: StartDeps = d
     if (untranscribed.length > 0) {
       io.out(`No text in ${untranscribed.join(', ')}: SPEC.md asks the first task to transcribe it.\n`);
     }
-    const goal = startGoal(stack, deadline);
-    const body = { name, repo: repo.url, deadline, goal, rules: [stackRule(stack)] };
+    const goal = startGoal(stack, deadline, format);
+    // An ops repository holds runbooks and scripts: a stack rule only when one was given. A product's reset names no
+    // format, so a hub of an older release takes it.
+    const rules = format === 'ops' && stack === null ? [] : [stackRule(stack)];
+    const body = { name, repo: repo.url, deadline, goal, rules, ...(format === 'product' ? {} : { format }) };
     const reset = await operatorCall<ProjectResetResult>(deps, hub, token, '/api/operator/project/reset', body);
     io.out(
       `The hub's project is now "${reset.project.name}" (${reset.project.repo}), epoch ${reset.epoch}, with goal ` +
-        `v${reset.goalVersion}, a standing rule for the stack and deadline ${readable(deadline)}.\n`,
+        `v${reset.goalVersion}, ${rules.length > 0 ? 'a standing rule for the stack' : 'no standing rule'}, format ` +
+        `${format} and deadline ${readable(deadline)}.\n`,
     );
     if (reset.archive) io.out(`The old project's database is archived on the hub's server at ${reset.archive}.\n`);
     io.out(`Runners move to the new project by themselves. Follow it at ${hub}\n`);

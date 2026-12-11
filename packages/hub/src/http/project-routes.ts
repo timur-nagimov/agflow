@@ -4,6 +4,7 @@ import {
   GoalNoteInputSchema,
   type HubStatus,
   PauseInputSchema,
+  ProjectFormatInputSchema,
   ProjectPatchInputSchema,
   UpdateGoalInputSchema,
   diffGoal,
@@ -24,6 +25,7 @@ import { hubEpoch, leadSeat } from '../hub-state';
 import { setRunnerLeads } from '../lead';
 import { listMessages } from '../messages';
 import { getProject, setDeadline, setPaused } from '../project';
+import { projectFormat, setProjectFormat } from '../project-format';
 import { listTasks } from '../task-store';
 import type { App } from './app';
 import { actor, human, leadBody, principal, readBody, readQuery } from './util';
@@ -51,6 +53,18 @@ export function mountProjectRoutes(app: App, ctx: HubContext): void {
     const p = human(c);
     const { deadline } = await readBody(c, DeadlineInputSchema);
     return c.json(setDeadline(ctx, deadline === null ? null : Date.parse(deadline), actor(p)));
+  });
+
+  // The project's hackathon format (project-format.ts): anyone signed in reads it, people change it.
+  app.get('/api/project/format', (c) => {
+    principal(c);
+    return c.json({ format: projectFormat(ctx) });
+  });
+
+  app.put('/api/project/format', async (c) => {
+    const p = human(c);
+    const { format } = await readBody(c, ProjectFormatInputSchema);
+    return c.json({ format: setProjectFormat(ctx, format, actor(p)) });
   });
 
   app.get('/api/status', (c) => {

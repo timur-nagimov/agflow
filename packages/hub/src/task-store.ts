@@ -10,6 +10,7 @@ import {
   assertTransition,
   isClosed,
   isDone,
+  isExclusiveResource,
   pathsOverlap,
 } from '@agflow/core';
 import type { HubContext } from './context';
@@ -343,14 +344,30 @@ export function isPathHolder(task: Pick<Task, 'status' | 'blockedKind'>, autoMer
   return task.status === 'blocked' && task.blockedKind !== null && HOLDING_BLOCKS.includes(task.blockedKind);
 }
 
-/** Another task that holds paths overlapping the given task's, or null. */
+// A task's exclusive resources (@game) are held only while its agent may use them: while it works, or a person took it
+// over or stopped it. Work that waits for review or a merge plays no game and changes no service.
+const RESOURCE_HOLDING_STATUSES: readonly TaskStatus[] = ['claimed', 'working'];
+const RESOURCE_HOLDING_BLOCKS: readonly BlockedKind[] = ['takeover', 'paused'];
+
+/**
+ * The owned paths a task holds (isPathHolder): all of them while its agent may use its exclusive resources, its files
+ * alone while its work waits for review or a merge, none when it holds no paths.
+ */
+export function heldPaths(task: Pick<Task, 'status' | 'blockedKind' | 'ownedPaths'>, autoMerge = false): string[] {
+  if (!isPathHolder(task, autoMerge)) return [];
+  const usesResources =
+    RESOURCE_HOLDING_STATUSES.includes(task.status) ||
+    (task.status === 'blocked' && task.blockedKind !== null && RESOURCE_HOLDING_BLOCKS.includes(task.blockedKind));
+  return usesResources ? task.ownedPaths : task.ownedPaths.filter((path) => !isExclusiveResource(path));
+}
+
+/** Another task that holds paths (heldPaths) overlapping the given task's, or null. */
 export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | 'ownedPaths'>): Task | null {
   if (task.ownedPaths.length === 0) return null;
   const autoMerge = ctx.config.autoMerge === true;
   return (
     listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] }).find(
-      (other) =>
-        other.id !== task.id && isPathHolder(other, autoMerge) && pathsOverlap(task.ownedPaths, other.ownedPaths),
+      (other) => other.id !== task.id && pathsOverlap(task.ownedPaths, heldPaths(other, autoMerge)),
     ) ?? null
   );
 }

@@ -33,6 +33,7 @@ import {
   EMPTY_DRAFT,
   EVENT_CATEGORIES,
   eventTone,
+  formatChanged,
   groupTasks,
   inConversation,
   leadBanner,
@@ -905,6 +906,12 @@ describe('M2 events', () => {
     const lead = { ...m2Event('attempt.holding', { attemptId: 'lead-a5', taskId: null, submissionId: null }), subject: 'lead-a5' };
     expect(concernsAttempt(lead, 'lead-a5')).toBe(true);
     expect(concernsAttempt({ ...lead, data: {} }, 'lead-a5')).toBe(true);
+  });
+
+  test("the format selector reloads on a format change and on a project reset, which may go back to product", () => {
+    expect(formatChanged(event('project.format_set', { format: 'game' }, 'user:alice', null))).toBe(true);
+    expect(formatChanged(event('project.reset', { name: 'p', previous: 'q' }, 'user:alice', null))).toBe(true);
+    expect(formatChanged(event('project.deadline_set', { deadlineAt: 1 }, 'user:alice', null))).toBe(false);
   });
 });
 

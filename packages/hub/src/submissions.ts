@@ -276,8 +276,9 @@ function reviewMessage(
  * its stop_attempt if the runner has not taken it; the requester of one held back for the submission is told. The lead
  * is told, as in M1, with the runner's check; with AGFLOW_AUTO_ACCEPT a submission whose check passed is accepted
  * instead, as a lead's accept would, and the lead hears of it in its next situation report. A branch that changes the
- * check's own files, a check that ran no tests, and a demo check go to the lead all the same. With AGFLOW_REVIEW, the
- * hub creates a review of a task's first such submission instead of accepting it (review.ts, requestReview).
+ * check's own files, a check that ran no tests (unless the task is of kind ops), and a demo check go to the lead all the
+ * same. With AGFLOW_REVIEW, the hub creates a review of a task's first such submission instead of accepting it
+ * (review.ts, requestReview), unless the task is of kind ops.
  */
 function recordSuccess(
   ctx: HubContext,
@@ -327,12 +328,14 @@ function recordSuccess(
     });
   }
   // A check the branch changed, or one that ran no tests, vouches for nothing, and a demo check lists defects for the
-  // lead to turn into tasks: all of them go to the lead. The system's fix of main is accepted as any other task is.
+  // lead to turn into tasks: all of them go to the lead. The system's fix of main is accepted as any other task is. A
+  // task of kind ops did its work on a live system, which no test of the repository sees: a check that ran no tests
+  // does not hold it back.
   const autoAccepted =
     ctx.config.autoAccept === true &&
     outcome.check?.status === 'passed' &&
     outcome.check.ownFilesChanged === undefined &&
-    !ranNoTests(outcome.check) &&
+    (task.kind === 'ops' || !ranNoTests(outcome.check)) &&
     !isDemoCheck(ctx, task.id);
   if (!autoAccepted) {
     refreshLeadSubmission(ctx, task.id, branch);

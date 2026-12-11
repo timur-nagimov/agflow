@@ -36,6 +36,7 @@ import {
 import {
   CommitShaSchema,
   HandoffInputSchema,
+  ProjectFormatSchema,
   ReasonInputSchema,
   RoleSchema,
   SendMessageInputSchema,
@@ -473,10 +474,13 @@ export const DeadlineInputSchema = z.strictObject({
     .nullable(),
 });
 
+/** PUT /api/project/format: the project's hackathon format, which the lead's guide and the demo check follow. */
+export const ProjectFormatInputSchema = z.strictObject({ format: ProjectFormatSchema });
+
 /**
  * POST /api/operator/project/reset (agflow start): the project that takes the place of the hub's current one. The
  * deadline follows DeadlineInputSchema, or is null for none. The goal becomes goal v1, and each rule a standing rule
- * for everyone, in order.
+ * for everyone, in order. The format is product unless given.
  */
 export const ProjectResetInputSchema = z.strictObject({
   name: z.string().min(1).max(200).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u, 'expected one line'),
@@ -484,6 +488,7 @@ export const ProjectResetInputSchema = z.strictObject({
   deadline: DeadlineInputSchema.shape.deadline,
   goal: UpdateGoalInputSchema.shape.text,
   rules: z.array(SendMessageInputSchema.shape.body).max(20),
+  format: ProjectFormatSchema.optional(),
 });
 
 /** What POST /api/operator/project/reset answers. */

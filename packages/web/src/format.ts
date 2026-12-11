@@ -671,6 +671,8 @@ export function describeEvent(event: HubEvent): string {
       return `${by} removed the secret ${text(d.name)}`;
     case 'project.agent_levels_set':
       return `${by} changed the agents' models and efforts`;
+    case 'project.format_set':
+      return `${by} set the project's format to ${text(d.format)}`;
     case 'agent.session_started':
       return `${by} connected ${on}, a ${text(d.vendor)} ${text(d.role)}${d.label ? ` (${text(d.label)})` : ''}`;
     case 'agent.lead_changed':
@@ -798,6 +800,14 @@ export function concernsAttempt(event: Pick<HubEvent, 'subject' | 'data'>, attem
   return event.data.attemptId === attemptId || event.subject === attemptId;
 }
 
+/**
+ * An event that may change the project's format: a change, or a project reset, which starts a project of format product
+ * unless it records another.
+ */
+export function formatChanged(event: Pick<HubEvent, 'type'>): boolean {
+  return event.type === 'project.format_set' || event.type === 'project.reset';
+}
+
 /** Merges live and loaded events without duplicates, newest first. */
 export function mergeEvents(...lists: HubEvent[][]): HubEvent[] {
   const byId = new Map<number, HubEvent>();
@@ -912,7 +922,7 @@ export function clipText(value: string, max: number): string {
 // The new-task form
 // ---------------------------------------------------------------------------
 
-export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation'];
+export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation', 'ops'];
 export const PRIORITIES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface TaskDraft {
