@@ -1966,7 +1966,9 @@ query({
 
 - **Binary.** The runner's own native binary, `~/.agflow/runner/vendor/codex/0.177.1/bin/codex`, inside the copied package layout (section 7.1), so the bundled `rg` stays on commands' `PATH` and Code Mode finds `codex-code-mode-host`. No `CODEX_MANAGED_*` variables are set; they only feed install diagnostics. This keeps Node out of the agent's process chain.
 - **Protocol types** are generated with `codex app-server generate-ts` for the pin and committed under `packages/runner/src/adapters/codex/protocol/`.
-- **Flags.** `codex app-server --disable hooks --disable apps --disable plugins --disable remote_plugin -c features.shell_snapshot=false -c allow_login_shell=false`, with `CODEX_HOME` set to the runner's home and `HOME` to `homes/codex-user`.
+- **Flags.** `codex app-server --disable hooks --disable apps --disable plugins --disable remote_plugin --disable instant_interrupt -c features.shell_snapshot=false -c allow_login_shell=false`, with `CODEX_HOME` set to the runner's home and `HOME` to `homes/codex-user`.
+  - `instant_interrupt` is on by default from 0.177.1. It makes every `turn/steer` abort the response in flight and sample again, which would throw away a busy lead's sample each time a delivery arrives. With it off, steered input waits for that response, as on 0.159.2.
+  - `code_mode_interrupt` (stable and on from 0.177.1) stays on. It only ends the running Code Mode cells of a turn that `turn/interrupt` interrupts, and the runner interrupts only to stop that work.
 - **Preflight** (zero-model):
   - `initialize`;
   - `account/read` must return a `chatgpt` account, which gives `accountId` and `plan`;
@@ -2012,7 +2014,7 @@ query({
 - **Turns.** `turn/start` returns the active turn id; use it, because `turn/started` arrives later. `turn/completed` reports `completed`, `interrupted` or `failed`.
 - **Child threads.** All threads on the attempt's app-server belong to the attempt, including collaboration sub-agents. Turn tracking, continuation and acknowledgements follow only the main thread id. Approvals from child threads are relayed under the same attempt.
 - **Messages:**
-  - People and the hub: `turn/steer { expectedTurnId }` during a turn, otherwise `turn/start`. Retry on -32600 (no active turn, or a turn id mismatch). On `activeTurnNotSteerable`, hold the message until `turn/completed`, then use `turn/start`.
+  - People and the hub: `turn/steer { expectedTurnId }` during a turn, otherwise `turn/start`. Retry on -32600 (no active turn, or a turn id mismatch). On `activeTurnNotSteerable`, hold the message until `turn/completed`, then use `turn/start`. A steer never aborts the response in flight: it reaches the model in the turn's next request (`instant_interrupt` is off, section 9.1).
   - Agents: always `turn/start { input: [], toolOutput: { name: 'agent_message', namespace: 'agflow', output } }`. It joins an active turn or starts one, and arrives with tool authority, below user instructions. Never `thread/inject_items`.
 - **Compaction** arrives as `item/completed` with `item.type: 'contextCompaction'`. The static brief survives it, and the adapter reports `compacted`.
 - **Errors.** The adapter acts only on the final error (`willRetry: false`) or on `turn/completed` with status `failed`. `codexErrorInfo` is a string or a one-key object: `activeTurnNotSteerable` arrives as `{ activeTurnNotSteerable: { turnKind: 'review' | 'compact' } }` (on `turn/steer`, it is expected in the JSON-RPC error data, which is unverified).

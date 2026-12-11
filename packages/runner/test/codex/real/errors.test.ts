@@ -199,10 +199,8 @@ describe.skipIf(bin === null)('the real app-server: approvals', () => {
     expect(await log.next('turn_ended')).toMatchObject({ outcome: 'completed' });
     expect(log.of('turn_started')).toHaveLength(1);
     expect(log.of('text').at(-1)?.text).toBe('Understood, staying inside the clone.');
-    // The model gets the exec cell's output with the note. 0.159.2 finished the cell first, with the rejection;
-    // 0.177.1 yields a cell that is still running as soon as the steered note arrives, so the note can come first.
     expect(h.provider.requests.flatMap((request) => request.toolOutputs).map((output) => output.output)).toContainEqual(
-      expect.stringMatching(/rejected by user|^Script running with cell ID/),
+      expect.stringContaining('rejected by user'),
     );
     // The runner's own answer is no withdrawal.
     expect(log.of('approval_void')).toEqual([]);
