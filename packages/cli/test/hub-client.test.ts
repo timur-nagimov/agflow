@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { BRIDGE_ANSWERS, BRIDGE_HEADER, BRIDGE_VERSION, NewTaskSchema } from '@agflow/core';
 import { updateAttempt } from '@agflow/hub/src/attempt-store';
+import { tx } from '@agflow/hub/src/context';
+import { setWorkerTarget } from '@agflow/hub/src/project';
 import { createTasks } from '@agflow/hub/src/tasks';
 import { type FetchFn, HubClient, HubClientError } from '../src/hub-client';
 import { HUB_URL, helloCodeIn, hubFixture } from './fixture';
@@ -160,6 +162,8 @@ describe('HubClient for runner agents', () => {
     const lead = hub.runnerAgent({ role: 'lead' });
     const first = hub.runnerAgent();
     const second = hub.runnerAgent();
+    // A person lowered the target; the lead may raise it, never lower it.
+    tx(hub.ctx, () => setWorkerTarget(hub.ctx, 1));
     expect(await lead.client.staffing({ count: 2, reason: 'two ready tasks' })).toEqual({ running: expect.any(Number), target: 2 });
     // No hold: only a person holds a task.
     const stopped = await lead.client.stopAgent(first.agent.id, { reason: 'wrong approach' });
