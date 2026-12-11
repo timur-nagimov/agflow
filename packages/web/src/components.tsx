@@ -11,6 +11,7 @@ import type {
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { LOG_KIND_LABELS, LOG_KIND_TONES, attemptLabel } from './attempts';
+import { LIST_PAGE, newestOf } from './lists';
 import {
   actorKind,
   ago,
@@ -329,57 +330,77 @@ export function CommandBlock({ command, label }: { command: string; label: strin
   );
 }
 
-export function EventList({ events }: { events: HubEvent[] }) {
+/** Events in the order given, the newest LIST_PAGE of them with "Show more", or the newest limit when the page pages them. */
+export function EventList({ events, limit }: { events: HubEvent[]; limit?: number }) {
+  const [shown, setShown] = useState(LIST_PAGE);
+  const visible = newestOf(events, (event) => event.id, limit ?? shown);
   // Events newer than the first render arrived live; they flash once.
   const seen = useRef<number | null>(null);
   if (seen.current === null) seen.current = events[0]?.id ?? 0;
   const firstSeen = seen.current;
   if (events.length === 0) return <p className="muted">Nothing yet.</p>;
   return (
-    <ol className="log">
-      {events.map((event) => (
-        <li
-          key={event.id}
-          className={`log-row tone-${eventTone(event.type, event.data)}${event.id > firstSeen ? ' fresh' : ''}`}
-          data-type={event.type}
-          data-subject={event.subject ?? undefined}
-        >
-          <span className="log-mark" />
-          <When ts={event.ts} clock />
-          <span className="log-text">
-            <Linked text={describeEvent(event)} />
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="log">
+        {visible.map((event) => (
+          <li
+            key={event.id}
+            className={`log-row tone-${eventTone(event.type, event.data)}${event.id > firstSeen ? ' fresh' : ''}`}
+            data-type={event.type}
+            data-subject={event.subject ?? undefined}
+          >
+            <span className="log-mark" />
+            <When ts={event.ts} clock />
+            <span className="log-text">
+              <Linked text={describeEvent(event)} />
+            </span>
+          </li>
+        ))}
+      </ol>
+      {limit === undefined && events.length > shown ? <button onClick={() => setShown(shown + LIST_PAGE)}>Show more</button> : null}
+    </>
   );
 }
 
-export function MessageList({ messages, newAfter }: { messages: (Message | MessageView)[]; newAfter?: number }) {
+/** Messages in the order given, capped as EventList's events are. */
+export function MessageList({
+  messages,
+  newAfter,
+  limit,
+}: {
+  messages: (Message | MessageView)[];
+  newAfter?: number;
+  limit?: number;
+}) {
+  const [shown, setShown] = useState(LIST_PAGE);
+  const visible = newestOf(messages, (message) => message.id, limit ?? shown);
   if (messages.length === 0) return <p className="muted">No messages yet.</p>;
   return (
-    <ol className="messages">
-      {messages.map((message) => {
-        const delivery = deliveryLabel(message);
-        const fresh = newAfter !== undefined && message.id > newAfter;
-        return (
-          <li key={message.id} className={`message from-${actorKind(message.from)}${fresh ? ' fresh' : ''}`}>
-            <div className="message-head">
-              <span className="message-from">{who(message.from)}</span>
-              <span className="message-arrow">→</span>
-              <span>{targetLabel(message.to)}</span>
-              {message.taskId && message.to !== `task:${message.taskId}` ? <TaskLink id={message.taskId} /> : null}
-              {message.standingRule ? <span className="chip tone-review">Standing rule</span> : null}
-              <When ts={message.createdAt} />
-            </div>
-            <div className="message-body">
-              <Linked text={message.body} />
-            </div>
-            {delivery ? <div className="message-foot">{delivery}</div> : null}
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <ol className="messages">
+        {visible.map((message) => {
+          const delivery = deliveryLabel(message);
+          const fresh = newAfter !== undefined && message.id > newAfter;
+          return (
+            <li key={message.id} className={`message from-${actorKind(message.from)}${fresh ? ' fresh' : ''}`}>
+              <div className="message-head">
+                <span className="message-from">{who(message.from)}</span>
+                <span className="message-arrow">→</span>
+                <span>{targetLabel(message.to)}</span>
+                {message.taskId && message.to !== `task:${message.taskId}` ? <TaskLink id={message.taskId} /> : null}
+                {message.standingRule ? <span className="chip tone-review">Standing rule</span> : null}
+                <When ts={message.createdAt} />
+              </div>
+              <div className="message-body">
+                <Linked text={message.body} />
+              </div>
+              {delivery ? <div className="message-foot">{delivery}</div> : null}
+            </li>
+          );
+        })}
+      </ol>
+      {limit === undefined && messages.length > shown ? <button onClick={() => setShown(shown + LIST_PAGE)}>Show more</button> : null}
+    </>
   );
 }
 

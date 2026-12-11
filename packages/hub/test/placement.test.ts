@@ -103,6 +103,7 @@ describe('placementSnapshot', () => {
           accountId: TEST_ACCOUNT_ID,
           ceilings: { fiveHour: 0.85, weekly: 0.85 },
           allowPaidUsage: false,
+          models: { lead: 'claude-opus-5-5', worker: 'claude-sonnet-5-5' },
         },
         {
           vendor: 'codex',
@@ -113,6 +114,7 @@ describe('placementSnapshot', () => {
           accountId: TEST_ACCOUNT_ID,
           ceilings: { fiveHour: 0.85, weekly: 0.85 },
           allowPaidUsage: false,
+          models: { lead: 'gpt-6.1-sol', worker: 'gpt-6.1-sol' },
         },
       ],
     });

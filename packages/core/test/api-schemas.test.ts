@@ -675,7 +675,7 @@ describe('the event catalogue', () => {
   const types = Object.keys(HUB_EVENT_TYPES) as HubEventType[];
   const prefixOf = (type: string) => type.slice(0, type.indexOf('.'));
 
-  test('HUB_EVENT_TYPES lists every type of design 6.17 once, in its order, then the deadline', () => {
+  test('HUB_EVENT_TYPES lists every type of design 6.17 once, in its order, then deadline and timeline events', () => {
     expect(types).toEqual([
       'runner.online',
       'runner.offline',
@@ -718,6 +718,8 @@ describe('the event catalogue', () => {
       'system.recovery_ended',
       'system.restored',
       'project.deadline_reached',
+      'project.timeline_set',
+      'project.stage_started',
     ]);
     expectTypeOf<'task.refs_deleted' | 'guard.plan_change' | 'guard.dispatch_paused'>().toMatchTypeOf<HubEventType>();
     // M1's types keep their own sentences; the catalogue holds only what M2 adds.

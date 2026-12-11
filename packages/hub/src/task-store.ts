@@ -10,7 +10,9 @@ import {
   assertTransition,
   isClosed,
   isDone,
+  isExclusiveResource,
   pathsOverlap,
+  sharedResource,
 } from '@agflow/core';
 import type { HubContext } from './context';
 import type { Emit } from './events';
@@ -343,14 +345,64 @@ export function isPathHolder(task: Pick<Task, 'status' | 'blockedKind'>, autoMer
   return task.status === 'blocked' && task.blockedKind !== null && HOLDING_BLOCKS.includes(task.blockedKind);
 }
 
-/** Another task that holds paths overlapping the given task's, or null. */
+// A task's exclusive resources (@game) are held only while its agent may use them: while it works, or a person took it
+// over or stopped it. Work that waits for review or a merge plays no game and changes no service.
+const RESOURCE_HOLDING_STATUSES: readonly TaskStatus[] = ['claimed', 'working'];
+const RESOURCE_HOLDING_BLOCKS: readonly BlockedKind[] = ['takeover', 'paused'];
+
+/**
+ * The owned paths a task holds (isPathHolder): all of them while its agent may use its exclusive resources, its files
+ * alone while its work waits for review or a merge, none when it holds no paths.
+ */
+export function heldPaths(task: Pick<Task, 'status' | 'blockedKind' | 'ownedPaths'>, autoMerge = false): string[] {
+  if (!isPathHolder(task, autoMerge)) return [];
+  const usesResources =
+    RESOURCE_HOLDING_STATUSES.includes(task.status) ||
+    (task.status === 'blocked' && task.blockedKind !== null && RESOURCE_HOLDING_BLOCKS.includes(task.blockedKind));
+  return usesResources ? task.ownedPaths : task.ownedPaths.filter((path) => !isExclusiveResource(path));
+}
+
+/**
+ * The tasks that hold paths now, each with the paths it holds: heldPaths, and a cancelled task's exclusive resources
+ * while the runner attempt it stopped still runs (cancelTask), since its agent may play or change a service until then.
+ */
+function holdings(ctx: HubContext): { task: Task; paths: string[] }[] {
+  const autoMerge = ctx.config.autoMerge === true;
+  const stopping = new Set(
+    (ctx.db.query(`SELECT id FROM tasks WHERE status = 'cancelled' AND ${RUNNER_HELD_SQL}`).all() as { id: string }[])
+      .map((row) => row.id),
+  );
+  return listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked', 'cancelled'] })
+    .map((task) => ({
+      task,
+      paths: task.status !== 'cancelled' ? heldPaths(task, autoMerge)
+        : stopping.has(task.id) ? task.ownedPaths.filter(isExclusiveResource) : [],
+    }))
+    .filter((holding) => holding.paths.length > 0);
+}
+
+/** Another task that holds paths (holdings) overlapping the given task's, or null. */
 export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | 'ownedPaths'>): Task | null {
   if (task.ownedPaths.length === 0) return null;
-  const autoMerge = ctx.config.autoMerge === true;
-  return (
-    listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] }).find(
-      (other) =>
-        other.id !== task.id && isPathHolder(other, autoMerge) && pathsOverlap(task.ownedPaths, other.ownedPaths),
-    ) ?? null
-  );
+  return holdings(ctx).find((held) => held.task.id !== task.id && pathsOverlap(task.ownedPaths, held.paths))?.task ?? null;
+}
+
+/** The tasks that hold paths now, each with the paths it holds (holdings). */
+export function pathHolders(ctx: HubContext): Pick<Task, 'id' | 'ownedPaths'>[] {
+  return holdings(ctx).map(({ task, paths }) => ({ id: task.id, ownedPaths: paths }));
+}
+
+/**
+ * Another task that holds (heldPaths) an exclusive resource (an "@" entry) the given task names too, with the
+ * resource; or null. Unlike overlapping files, which dispatch only puts last, a shared resource always waits.
+ */
+export function resourceHolder(
+  ctx: HubContext,
+  task: Pick<Task, 'id' | 'ownedPaths'>,
+): { holder: Pick<Task, 'id' | 'ownedPaths'>; resource: string } | null {
+  for (const holder of pathHolders(ctx)) {
+    const resource = holder.id === task.id ? null : sharedResource(task.ownedPaths, holder.ownedPaths);
+    if (resource !== null) return { holder, resource };
+  }
+  return null;
 }

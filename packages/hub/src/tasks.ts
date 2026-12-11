@@ -12,6 +12,7 @@ import {
   type TaskStatus,
   PROTECTED_CLASSES,
   isClosed,
+  modelVendor,
   isHeld,
   isTaskBranch,
   quoteLines,
@@ -84,7 +85,17 @@ function contractOf(task: Task): TaskContract {
     vendorHint: task.vendorHint,
     placement: task.placement,
     tier: task.tier,
+    model: task.model,
+    effort: task.effort,
   };
+}
+
+/** A task's model binds it to its vendor, which must be the one its placement requires, if any. */
+function checkModelVendor(contract: TaskContract, label: string): void {
+  const required = contract.placement?.vendor;
+  if (contract.model && required && modelVendor(contract.model) !== required) {
+    throw badRequest(`${label}: the model ${contract.model} runs on ${modelVendor(contract.model)}, not ${required}`);
+  }
 }
 
 export function getTaskDetail(ctx: HubContext, id: string): TaskDetail {
@@ -249,7 +260,10 @@ export function createTasks(ctx: HubContext, inputs: NewTask[], actor: string): 
         vendorHint: input.vendorHint,
         placement: input.placement,
         tier: input.tier,
+        model: input.model,
+        effort: input.effort,
       };
+      checkModelVendor(contract, `task ${index + 1}`);
       const seq = nextId(ctx.db, 'task');
       const id = `T-${seq}`;
       const waiting = unmetDependencies(ctx, dependsOn);
@@ -297,6 +311,7 @@ export function updateTask(ctx: HubContext, id: string, patch: TaskPatch, actor:
       throw conflict('placement cannot change while a runner attempt is open; stop it and wait for cleanup first');
     }
     const contract: TaskContract = { ...contractOf(task), ...patch };
+    checkModelVendor(contract, id);
     // A person's task exempts the people-only paths its owned paths include (design 7.3), so giving it more of them
     // is a person's decision: an agent, even the lead, would widen what runner agents may change.
     if (actor.startsWith('agent:')) {
@@ -330,11 +345,11 @@ export function updateTask(ctx: HubContext, id: string, patch: TaskPatch, actor:
         writeTask(ctx, id, { blockedReason: dependencyReason(ctx, waiting) });
       }
     }
-    // The vendor hint steers only the scheduler's next placement, and the tier the next attempt's model, so the holder
-    // has nothing to follow there.
+    // The vendor hint steers only the scheduler's next placement, and the tier, model and effort the next attempt's
+    // agent, so the holder has nothing to follow there.
+    const unfollowed: (keyof TaskContract)[] = ['vendorHint', 'tier', 'model', 'effort'];
     const changed = (Object.keys(patch) as (keyof TaskContract)[]).filter(
-      (field) =>
-        field !== 'vendorHint' && field !== 'tier' && JSON.stringify(contract[field]) !== JSON.stringify(task[field]),
+      (field) => !unfollowed.includes(field) && JSON.stringify(contract[field]) !== JSON.stringify(task[field]),
     );
     if (isHeld(task.status) && task.assignee && changed.length > 0) {
       insertMessage(ctx, emit, {

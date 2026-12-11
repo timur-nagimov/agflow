@@ -35,6 +35,8 @@ export const BRIDGE_TOOL_NAMES: Readonly<Record<AgentRole, readonly string[]>> =
     'ack_messages',
     'send_message',
     'search',
+    'list_rules',
+    'retire_rules',
     'get_status',
     'create_tasks',
     'update_task',

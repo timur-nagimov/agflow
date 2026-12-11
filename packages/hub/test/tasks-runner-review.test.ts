@@ -154,15 +154,25 @@ describe('rejectTask of a runner submission', () => {
     expect(toAgent(ctx, held)).toEqual([]);
   });
 
-  test('no step 1 when another task holds overlapping paths', () => {
-    const { ctx, held, taskId } = setup({ ownedPaths: ['src/parser/**'] });
+  test('no step 1 when another task holds an @ resource it names; overlapping files alone do not stop it', () => {
+    const { ctx, held, taskId } = setup({ ownedPaths: ['src/parser/**', '@parser-db'] });
     // A person stopped and holds the other task, which keeps its paths.
-    const [other] = createTasks(ctx, [newTask({ ownedPaths: ['src/parser/lexer.ts'] })], 'user:alice');
+    const [files] = createTasks(ctx, [newTask({ ownedPaths: ['src/parser/lexer.ts'] })], 'user:alice');
     tx(ctx, (emit) =>
-      move(ctx, emit, other as Task, 'blocked', 'user:alice', { changes: { blockedKind: 'paused', blockedReason: 'wait' } }),
+      move(ctx, emit, files as Task, 'blocked', 'user:alice', { changes: { blockedKind: 'paused', blockedReason: 'wait' } }),
     );
-    rejectTask(ctx, taskId, 'user:alice', 'Again.');
-    expect(getAttempt(ctx, held.attempt.id).endReason).toBe('rejected');
+    expect(rejectTask(ctx, taskId, 'user:alice', 'Again.').status).toBe('claimed');
+    expect(getAttempt(ctx, held.attempt.id).status).not.toBe('ended');
+
+    const second = setup({ ownedPaths: ['src/parser/**', '@parser-db'] });
+    const [resource] = createTasks(second.ctx, [newTask({ ownedPaths: ['@parser-db'] })], 'user:alice');
+    tx(second.ctx, (emit) =>
+      move(second.ctx, emit, resource as Task, 'blocked', 'user:alice', {
+        changes: { blockedKind: 'paused', blockedReason: 'wait' },
+      }),
+    );
+    rejectTask(second.ctx, second.taskId, 'user:alice', 'Again.');
+    expect(getAttempt(second.ctx, second.held.attempt.id).endReason).toBe('rejected');
   });
 });
 

@@ -226,6 +226,29 @@ describe('AttemptController: cleanup', () => {
     expect(existsSync(cloneOf(f))).toBe(false);
   }, 60_000);
 
+  test("a cleanup whose late push fails still removes the attempt's file secrets at once", async () => {
+    const f = await createRunnerFixture({
+      config: { timings: { finalPush: 1, lateRetry: { base: 60_000, cap: 60_000 } } },
+      script: WORKING,
+    });
+    const controller = f.controller();
+    await controller.start(f.spec({ secrets: [{ name: 'KUBECONFIG', value: 'apiVersion: v1\n', file: true }] }));
+    await waitFor(() => existsSync(join(cloneOf(f), 'work.txt')) && controller.phase === 'turn');
+    const secrets = join(f.paths.agentTools(FIXTURE_PROJECT, 'T-4-a1'), 'secrets');
+    expect(existsSync(join(secrets, 'KUBECONFIG'))).toBe(true);
+    const hook = join(f.origin.path, 'hooks', 'pre-receive');
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    expect(await controller.stop({ fence: FENCE, reason: 'done', handoff: false, interruptFirst: false, keepClone: true }))
+      .toMatchObject({ ok: true });
+    expect(await controller.cleanup()).toEqual({ ok: false, error: expect.stringContaining('cannot push the late work') });
+    // The clone and the tools stay for the retry; the secrets do not.
+    expect(existsSync(join(cloneOf(f), 'work.txt'))).toBe(true);
+    expect(existsSync(secrets)).toBe(false);
+    rmSync(hook);
+    expect(await controller.cleanup()).toEqual({ ok: true });
+  }, 60_000);
+
   test('late work still pending is pushed first, so a clone that is gone loses none of it', async () => {
     const f = await createRunnerFixture({
       config: { timings: { finalPush: 1, lateRetry: { base: 60_000, cap: 60_000 } } },

@@ -77,7 +77,7 @@ import type { NewEvent, Outbox } from '../outbox';
 import type { RunnerPaths } from '../paths';
 import { readPrepConfig } from '../prep/config';
 import type { SerialQueue } from '../queue';
-import { removeAgentTools } from '../run-dir';
+import { removeAgentSecrets, removeAgentTools } from '../run-dir';
 import { boundedWait, findCloneProcesses, type ProcessIdentity } from '../processes';
 import type { DependencyPreparer, Notifier, PrepareOutcome, RunnerHealth } from '../seams';
 import { killAndSweep, runStopLadder } from '../stop-ladder';
@@ -765,9 +765,9 @@ export class AttemptController {
   }
 
   /**
-   * A cleanup's work, inside a job: a live process stopped with the ladder, the pending late work pushed and the
-   * clone's work saved as late work when saveWork is set, the transcript tail uploaded, and the attempt's files
-   * removed.
+   * A cleanup's work, inside a job: a live process stopped with the ladder, the file secrets removed, the pending late
+   * work pushed and the clone's work saved as late work when saveWork is set, the transcript tail uploaded, and the
+   * attempt's files removed.
    */
   private async cleanupJob(options: { saveWork: boolean }): Promise<CleanupOutcome> {
     // The hub queues a cleanup only as it ends the attempt (design 6.4), so its WIP ref never moves again (7.3): a
@@ -776,6 +776,12 @@ export class AttemptController {
     if (this.live !== null) {
       const stop = { handoff: false, interruptFirst: false, reason: CLEANUP_STOP_REASON, cause: null };
       await this.stopLive(this.live, stop);
+    }
+    // The file secrets go first: a late push that fails below keeps the clone and the tools, never them.
+    try {
+      removeAgentSecrets(this.deps.paths.agentTools(this.deps.vault.project, this.attemptId));
+    } catch (error) {
+      this.deps.logger.warn('cannot remove the secrets', { attemptId: this.attemptId, error: describe(error) });
     }
     if (options.saveWork) {
       const pending = await this.pushPendingLateWork();

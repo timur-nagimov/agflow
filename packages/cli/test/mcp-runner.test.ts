@@ -82,7 +82,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 
 describe('agflow mcp --runner', () => {
-  test('lists the worker or the lead tools according to AGFLOW_ROLE; without --runner the live bridge lists its 30 tools including fetch_submission, whatever the environment', async () => {
+  test('lists the worker or the lead tools according to AGFLOW_ROLE; without --runner the live bridge lists its 32 tools including fetch_submission and the rule tools, whatever the environment', async () => {
     const { hub, url } = serveHub();
     const names = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name);
     const worker = await bridge(['--vendor', 'claude', '--runner'], runnerEnv(hub.runnerAgent(), url));
@@ -94,7 +94,9 @@ describe('agflow mcp --runner', () => {
     saveCredentials({ hubUrl: url, token: hub.tokenFor('alice'), user: 'alice' }, liveDir);
     const live = await bridge(['--vendor', 'claude'], { ...runnerEnv(hub.runnerAgent(), url), AGFLOW_CONFIG_DIR: liveDir });
     const liveNames = await names(live);
-    expect(liveNames).toHaveLength(30);
+    expect(liveNames).toHaveLength(32);
+    expect(liveNames).toContain('list_rules');
+    expect(liveNames).toContain('retire_rules');
     expect(liveNames).toContain('fetch_submission');
     expect(liveNames).toContain('claim_task');
     expect(liveNames).not.toContain('request_agents');

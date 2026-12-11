@@ -21,15 +21,18 @@ import {
   type Vendor,
   candidateRunners,
   countedAttempts,
+  fileOverlapWords,
+  filesOverlap,
   freeSlots,
   minutesUntil,
   orderReady,
-  pathsOverlap,
   place,
   placeLead,
   placementWords,
   reportHolds,
+  resourceWords,
   runnerToAvoid,
+  sharedResource,
   usableVendors,
   utilization,
   whyNotDispatchable,
@@ -41,6 +44,7 @@ import { expireRunnerLeases, expireStops, ladderRequirement, requestStop, startR
 import { type HubContext, tx } from './context';
 import { reachDeadline } from './deadline';
 import { ensureDemoCheck } from './demo-check';
+import { conflict } from './errors';
 import { currentGoalVersion } from './goal';
 import { churnPaused, getHubState, inRecovery, leadSeat } from './hub-state';
 import { checkHoldingLeads, ensureLead, periodicLeadReview, rotateLeadIfDue } from './lead';
@@ -49,15 +53,19 @@ import { failedMerges, queueMerges } from './merges';
 import { insertMessage } from './messages';
 import { placementSnapshot } from './placement';
 import { getProject, getStaffing, setVendorPreference, setWorkerTarget } from './project';
+import { projectFormat } from './project-format';
 import { listAccounts, markOwnerAwayTold, probeUnknownResets } from './quota';
 import { type ClockCheck, checkClock } from './recovery';
 import { expireReviews, tasksUnderReview } from './review';
+import { nudgeRuleCompaction } from './rule-compaction';
 import { TAKES_SLOT_SQL } from './runners';
 import { expireSubmissions } from './submissions';
 import { type StallDecisions, judgeStalls } from './supervisor';
 import { expireHandbacks } from './takeover';
-import { getTask, isPathHolder, listTasks, unmetDependencies } from './task-store';
+import { getTask, listTasks, pathHolders, unmetDependencies } from './task-store';
 import { sweepLeases } from './tasks';
+import { span } from './time';
+import { startStages, timelineLines } from './timeline';
 
 /**
  * Runner workers that take one of the project's worker slots (design 6.6, step 4), as they take one of their runner's
@@ -92,12 +100,12 @@ function endedView(ctx: HubContext, task: Task, attempt: Attempt): EndedAttemptV
 
 /**
  * What steers where a task's next attempt goes: the ladder's vendor, the task's hint, the runner to avoid, the paths it
- * owns, since greenfield files need a runner with the open profile, and its tier, since a strong task runs on the
- * lead's model, whose limits then hold.
+ * owns, since greenfield files need a runner with the open profile, its tier, since a strong task runs on the
+ * lead's model, whose limits then hold, and its model, which binds it to that model's vendor and limits.
  */
 type PlacementPrefs = Pick<
   TaskCandidate,
-  'vendorHint' | 'requirement' | 'avoidRunner' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement'
+  'vendorHint' | 'requirement' | 'avoidRunner' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement' | 'model'
 >;
 
 function placementPrefs(ctx: HubContext, task: Task, attempts: readonly Attempt[]): PlacementPrefs {
@@ -111,6 +119,7 @@ function placementPrefs(ctx: HubContext, task: Task, attempts: readonly Attempt[
     kind: task.kind,
     createdBy: task.createdBy,
     tier: task.tier,
+    model: task.model,
   };
 }
 
@@ -139,13 +148,14 @@ function candidateOf(ctx: HubContext, task: Task, columns: { holdUntil: number |
 
 /**
  * The ready set in dispatch order (design 6.6, step 3): by priority, then age. A task parked while main's check fails
- * waits too (parkedTasks). Each ready task left out goes into waiting, when given, with why.
+ * waits too (parkedTasks), and so does one that names an exclusive resource a path holder names (whyNotDispatchable);
+ * files a path holder owns too keep no task out (dispatch starts such tasks last). Each ready task left out goes into
+ * waiting, when given, with why.
  */
 export function readySet(ctx: HubContext, waiting?: Map<string, string>): TaskCandidate[] {
   const tasks = listTasks(ctx);
   const columns = dispatchColumns(ctx);
-  const pathHolders = tasks.filter((task) => isPathHolder(task, ctx.config.autoMerge === true));
-  const context = { now: ctx.now(), maxAttempts: ctx.config.maxAttempts, pathHolders };
+  const context = { now: ctx.now(), maxAttempts: ctx.config.maxAttempts, pathHolders: pathHolders(ctx) };
   const parked = parkedTasks(ctx);
   const ready = tasks.flatMap((task) => {
     const stored = columns.get(task.id);
@@ -236,10 +246,14 @@ function slotWords(ctx: HubContext, workerTarget: number | null): string {
 /**
  * Steps 4 to 6 of a tick (design 6.6): while worker slots are free (worker_target, or maxWorkers without one), each
  * ready task in order is placed by core's place over the snapshot, then claimed and started in its own transaction
- * (startRunnerAttempt). A start that fails is logged and leaves the others standing. The path holders are read once,
- * before the loop, so a task whose paths overlap one started in this tick waits for the next. Ready work that waits
- * because an owner is away is reported to the lead once per away period. Why each ready task did not start is kept
- * for the board until the next tick.
+ * (startRunnerAttempt). A start that fails is logged and leaves the others standing. Overlapping files are a
+ * preference, not a block: the tasks whose files overlap none of a path holder's, or of a task started in this tick,
+ * go first, then, while slots remain, the others in the same order; a conflict that follows shows when the author
+ * merges main before it submits. A task that names an exclusive resource (an "@" entry) that a task started in this
+ * tick names waits for the next tick, as readySet keeps out one a path holder names; and one that names a resource a
+ * task put off to the second pass names goes there too, behind it, so a resource goes in priority order. Ready work
+ * that waits because an owner is away is reported to the lead once per away period. Why each ready task did not start
+ * is kept for the board until the next tick.
  */
 export function dispatch(ctx: HubContext): DispatchResult {
   const staffing = getStaffing(ctx);
@@ -257,21 +271,32 @@ export function dispatch(ctx: HubContext): DispatchResult {
   if (ready.length === 0) return result;
   const snapshot = placementSnapshot(ctx);
   const away: AwayRefusal[] = [];
-  const started: Pick<Task, 'id' | 'ownedPaths'>[] = [];
-  for (const task of ready) {
-    if (free === 0) break;
-    const overlapping = started.find((one) => pathsOverlap(task.ownedPaths, one.ownedPaths));
-    if (overlapping) {
+  // The tasks in flight, and each task this tick starts.
+  const holders: Pick<Task, 'id' | 'ownedPaths'>[] = pathHolders(ctx);
+  // The resource words of a task that names a resource a holder names, or null.
+  const heldResource = (task: TaskCandidate): string | null => {
+    for (const holder of holders) {
+      const resource = holder.id === task.id ? null : sharedResource(task.ownedPaths, holder.ownedPaths);
+      if (resource !== null) return resourceWords(resource, holder.id);
+    }
+    return null;
+  };
+  // The tasks start tried, whatever came of it.
+  const tried = new Set<string>();
+  const start = (task: TaskCandidate): void => {
+    tried.add(task.id);
+    const held = heldResource(task);
+    if (held !== null) {
       result.unplaced.push(task.id);
-      result.waiting.set(task.id, `its owned paths overlap those of ${overlapping.id}, which just started`);
-      continue;
+      result.waiting.set(task.id, held);
+      return;
     }
     const { placement, refused } = place(snapshot, task, { projectPref: staffing.vendorPref });
     if (!placement) {
       result.unplaced.push(task.id);
       result.waiting.set(task.id, placementWords(snapshot, task, refused));
       away.push(...awayRefusals(snapshot, task.id, refused));
-      continue;
+      return;
     }
     try {
       const { attempt } = startRunnerAttempt(ctx, {
@@ -282,13 +307,33 @@ export function dispatch(ctx: HubContext): DispatchResult {
       });
       result.started.push(attempt);
       result.waiting.delete(task.id);
-      started.push(task);
+      holders.push(task);
       recordPlacement(snapshot, placement, 'worker');
       free -= 1;
     } catch (error) {
       console.error(`starting ${task.id} on ${placement.runnerId} failed`, error);
       result.waiting.set(task.id, `its start on ${placement.runnerId} failed; the next tick tries again`);
     }
+  };
+  // Tasks whose files overlap another's wait for a second pass, which starts them while slots remain; so does a task
+  // that names a resource one of them names, which keeps the resource for the task that comes first.
+  const overlapping: TaskCandidate[] = [];
+  for (const task of ready) {
+    if (free === 0) break;
+    const other = holders.find((one) => one.id !== task.id && filesOverlap(task.ownedPaths, one.ownedPaths));
+    if (other) result.waiting.set(task.id, fileOverlapWords(other.id));
+    if (other || overlapping.some((one) => sharedResource(task.ownedPaths, one.ownedPaths) !== null)) {
+      overlapping.push(task);
+    } else start(task);
+  }
+  for (const task of overlapping) {
+    if (free === 0) break;
+    start(task);
+  }
+  // A task no slot was left for that names a resource a task started in this tick holds waits for that resource.
+  for (const task of ready) {
+    const held = tried.has(task.id) ? null : heldResource(task);
+    if (held !== null) result.waiting.set(task.id, held);
   }
   if (away.length > 0) tellLeadOwnerAway(ctx, away);
   return result;
@@ -463,6 +508,8 @@ export function runTick(ctx: HubContext): TickResult {
   if (inRecovery(ctx)) return held(ctx, { clock, recovering: true, reconciled: null, lead: null, started: [] });
   const reconciled = reconcile(ctx);
   duty('the deadline', () => reachDeadline(ctx), false);
+  duty('the stages', () => startStages(ctx), 0);
+  duty('standing rule compaction', () => nudgeRuleCompaction(ctx), null);
   duty('the merge queue', () => queueMerges(ctx), null);
   duty("main's check", () => queueMainCheck(ctx), null);
   duty("main's fix task", () => retryFixTask(ctx), null);
@@ -560,15 +607,22 @@ export class Scheduler {
 export interface StaffingRequest {
   count: number;
   vendor?: Vendor | undefined;
+  /** Who asks: the lead may only raise the target, a person (the default) may set any. */
+  by?: 'lead' | 'person' | undefined;
 }
 
 /**
- * request_agents (design 6.6): the worker target becomes count, clamped to [0, maxWorkers], and a vendor is preferred
- * for vendorPrefMs. Auto-fill is the scheduler itself, so nothing starts here. Returns the running workers and the
- * target.
+ * request_agents (design 6.6): the worker target becomes count, and a count at or above maxWorkers clears it
+ * (setWorkerTarget); a vendor is preferred for vendorPrefMs. agflow keeps every slot busy, so the lead may raise the
+ * target or clear it, but a lower count from the lead is refused and changes nothing: only people lower it. Auto-fill
+ * is the scheduler itself, so nothing starts here. Returns the running workers and the target.
  */
 export function requestAgents(ctx: HubContext, request: StaffingRequest): { running: number; target: number } {
   return tx(ctx, () => {
+    const current = getStaffing(ctx).workerTarget ?? ctx.config.maxWorkers;
+    if (request.by === 'lead' && Math.floor(request.count) < current) {
+      throw conflict(`the worker target stays at ${current}: agflow keeps every slot busy; only people lower it`);
+    }
     const target = setWorkerTarget(ctx, request.count);
     if (request.vendor) setVendorPreference(ctx, request.vendor);
     return { running: runningWorkers(ctx), target };
@@ -655,14 +709,6 @@ export function workerLoad(ctx: HubContext): WorkerLoad {
   };
 }
 
-const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-
-/** A span of time for the lead: minutes, then hours and minutes. */
-function span(ms: number): string {
-  const minutes = Math.round(Math.abs(ms) / 60_000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
 /**
  * An account's quota line for the lead, read as placement reads it (core's reportHolds and utilization), as the web's
  * runner card does: once its reset has passed, the reading is stale, and its limiting window reads unknown until a
@@ -708,28 +754,32 @@ export function loadLines(ctx: HubContext, load: WorkerLoad): string[] {
   const accounts = listAccounts(ctx);
   if (accounts.length === 0) lines.push('Quota: no account has reported yet.');
   else lines.push('Quota:', ...accounts.map((account) => quotaLine(account, now)));
-  const { deadlineAt } = getProject(ctx);
-  if (deadlineAt === null) lines.push('Deadline: no deadline.');
-  else {
-    const left = deadlineAt - now;
-    lines.push(`Deadline: ${at(deadlineAt)}, ${left >= 0 ? `${span(left)} left` : `passed ${span(left)} ago`}.`);
-  }
+  lines.push(...timelineLines(ctx, now));
   return lines;
 }
 
 /** What an idle nudge asks of the lead; its order of improvements is the lead guide's (brief.ts). */
 const NUDGE_PLAN =
-  'First inspect existing blocked tasks and ready-task wait reasons. Fix stale dependencies and placement constraints, ' +
-  'and unblock tasks whose prerequisites are satisfied. Keep host/vendor waits ready with placement constraints. ' +
-  'Use runner capacity and admission checks for parallelism; do not impose one-heavy-check-per-host limits. ' +
-  'Preserve explicit review/publication gates, scoped to the work they govern. ' +
-  'Do not create duplicate audits just to fill slots. If there is still uncovered useful work, plan the next batch now, ' +
-  'so that ready, independent tasks are at least as many as the worker slots, running plus ' +
-  'free. Tasks blocked on dependencies count as planned: while they wait for work in progress, such as the skeleton, ' +
-  'add only tasks that need none of it. Work through SPEC.md (or the goal) until every requirement is covered. Once ' +
+  'Tasks waiting on dependencies or on a resource fill no slot. Plan work that can start now, so that ready, ' +
+  'independent tasks are at least as many as the worker slots, running plus free: independent features, tests, ' +
+  'research, improvements of finished work. Also inspect blocked tasks and ready-task wait reasons: fix stale ' +
+  'dependencies and placement constraints, and unblock tasks whose prerequisites are satisfied. Keep host/vendor ' +
+  'waits ready with placement constraints. Use runner capacity and admission checks for parallelism; do not impose ' +
+  'one-heavy-check-per-host limits. Preserve explicit review/publication gates, scoped to the work they govern. ' +
+  'Do not create duplicate audits just to fill slots. Work through SPEC.md (or the goal) until every requirement is covered. Once ' +
   'it is, plan in this order: requirements docs/STATUS.md does not show working, defects from the latest demo check ' +
   'and gaps agents named, missing tests, demo polish, then new features a jury would notice. In the last hour before ' +
   'the deadline, plan only fixes.';
+
+/** Where NUDGE_PLAN's product order starts: a game's or an ops hackathon's lead takes its order from its guide. */
+const PRODUCT_ORDER = 'Once it is, plan in this order:';
+
+/** NUDGE_PLAN for the project's format (project-format.ts). */
+function nudgePlan(ctx: HubContext): string {
+  const cut = NUDGE_PLAN.indexOf(PRODUCT_ORDER);
+  if (projectFormat(ctx) === 'product' || cut === -1) return NUDGE_PLAN;
+  return `${NUDGE_PLAN.slice(0, cut)}Once it is, plan in the order your guide gives.`;
+}
 
 /** Concrete scheduler waits, rather than another request to manufacture a backlog. */
 function idleWaitLines(ctx: HubContext): string[] {
@@ -751,8 +801,8 @@ function idleWaitLines(ctx: HubContext): string[] {
 const workerSlots = (load: WorkerLoad): number => load.running + load.freeSlots;
 
 /**
- * When the dispatchable ready tasks, parked ones counted, became fewer than the worker slots, per hub context. Kept in
- * memory: a restarted hub only waits idleNudgeMs again before it nudges.
+ * When the dispatchable ready tasks became fewer than the worker slots, per hub context. Kept in memory: a restarted
+ * hub only waits idleNudgeMs again before it nudges.
  */
 const idleSince = new WeakMap<HubContext, number>();
 
@@ -765,14 +815,27 @@ function lastNudgeAt(ctx: HubContext): number | null {
 }
 
 /**
- * The idle nudge: while a runner lead holds the seat and the dispatchable ready tasks, with those parked while main's
- * check fails (parkedTasks), are fewer than the worker slots, running plus free (workerSlots), for idleNudgeMs without
- * a break, the lead gets one system message with the load, each account's quota, the deadline and what to plan; then
- * none before idleNudgeIntervalMs has passed since the last (lead.idle_nudged), and none at all while it is 0. So a
- * lead whose every slot is busy hears too, before the slots run dry, and parking alone sets off none. While worker
- * dispatch is held (dispatchHold: a paused project, the churn guard) no worker starts, so none goes out. Without a
- * goal there is nothing to plan, and the work is planned until the deadline, so none goes out before the goal is set
- * or once the deadline has passed. Part of the tick's reconcile step. Returns the message, or null.
+ * The ready tasks a runner could take once its worker slots free: placement over a snapshot with no worker on any
+ * runner. At full load nothing is dispatchable now, so the idle nudge counts these instead; a task no runner can ever
+ * take (a required runner that is absent, a vendor none offers, used-up quota) fills no slot.
+ */
+function placeableOnceFree(ctx: HubContext): number {
+  const snapshot = placementSnapshot(ctx);
+  for (const runner of snapshot.runners) runner.openAttempts = 0;
+  const { vendorPref } = getStaffing(ctx);
+  return readySet(ctx).filter((task) => place(snapshot, task, { projectPref: vendorPref }).placement !== null).length;
+}
+
+/**
+ * The idle nudge: while a runner lead holds the seat and the dispatchable ready tasks (at full load, placeableOnceFree)
+ * are fewer than the worker slots, running plus free (workerSlots), for idleNudgeMs without a break, the lead gets one
+ * system message with the load, each account's quota, the deadline and what to plan; then none before
+ * idleNudgeIntervalMs has passed since the last (lead.idle_nudged), and none at all while it is 0. So a lead whose
+ * every slot is busy hears too, before the slots run dry. Whatever keeps a ready task out counts for nothing, a task
+ * parked while main's check fails (parkedTasks) too: it fills no slot until main passes, and the load lines name it.
+ * While worker dispatch is held (dispatchHold: a paused project, the churn guard) no worker starts, so none goes out.
+ * Without a goal there is nothing to plan, and the work is planned until the deadline, so none goes out before the
+ * goal is set or once the deadline has passed. Part of the tick's reconcile step. Returns the message, or null.
  */
 export function nudgeIdleLead(ctx: HubContext): Message | null {
   if (ctx.config.idleNudgeIntervalMs === 0) return null;
@@ -780,10 +843,8 @@ export function nudgeIdleLead(ctx: HubContext): Message | null {
   const due =
     dispatchHold(ctx) === null && currentGoalVersion(ctx) > 0 && (deadlineAt === null || ctx.now() < deadlineAt);
   const load = due && leadSeat(ctx).kind === 'runner' ? workerLoad(ctx) : null;
-  // A task parked while main's check fails counts as dispatchable: it takes a slot by itself once main passes.
-  const parked = load === null ? 0 : parkedTasks(ctx).size;
-  // At full load a ready backlog is sufficient. Once slots are idle, only actually placeable tasks cover them.
-  if (load === null || (load.freeSlots === 0 ? readySet(ctx).length : load.dispatchable) + parked >= workerSlots(load)) {
+  // At full load a backlog runners could take as slots free is enough. Once slots are idle, only placeable tasks are.
+  if (load === null || (load.freeSlots === 0 ? placeableOnceFree(ctx) : load.dispatchable) >= workerSlots(load)) {
     idleSince.delete(ctx);
     return null;
   }
@@ -801,9 +862,9 @@ export function nudgeIdleLead(ctx: HubContext): Message | null {
       from: 'system',
       to: 'lead',
       body:
-        `Only ${load.dispatchable} ready task(s) are dispatchable${parked > 0 ? ` and ${parked} parked` : ''}, fewer ` +
-        `than the ${workerSlots(load)} worker slot(s) (${load.running} running, ${load.freeSlots} free).\n` +
-        `${lines.join('\n')}\n\n${NUDGE_PLAN}` +
+        `Only ${load.dispatchable} ready task(s) are dispatchable, fewer than the ${workerSlots(load)} worker ` +
+        `slot(s) (${load.running} running, ${load.freeSlots} free).\n` +
+        `${lines.join('\n')}\n\n${nudgePlan(ctx)}` +
         (waits.length ? `\n\n${waits.join('\n')}` : ''),
     });
   });

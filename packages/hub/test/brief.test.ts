@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type Agent, PRIORITY_HELP, TEST_ACCOUNT_ID, type Task, quoteLines } from '@agflow/core';
+import { type Agent, PRIORITY_HELP, SPEC_LEVELS_PROTOCOL, TEST_ACCOUNT_ID, type Task, quoteLines } from '@agflow/core';
 import { grantFetch, revokeFetch } from '../src/agent-fetch';
 import { getAgent } from '../src/agents';
 import { updateAttempt } from '../src/attempt-store';
@@ -9,6 +9,7 @@ import {
   BRIEF_LIMIT,
   BRIEF_TASK_LIMIT,
   LEAD_HANDOFF_CUT,
+  LEAD_LEVELS_LINE,
   RUNNER_BRIEF_LIMIT,
   TASK_PACK_PATH,
   buildBrief,
@@ -22,6 +23,7 @@ import { GOAL_CUT, updateGoal } from '../src/goal';
 import { listMessages, sendMessage } from '../src/messages';
 import { setDeadline, setPaused, setWorkerTarget } from '../src/project';
 import { upsertAccountQuota } from '../src/quota';
+import { setSecret } from '../src/secrets';
 import { dispatch } from '../src/scheduler';
 import { addNote, getTask, move, writeTask } from '../src/task-store';
 import { insertSubmission } from '../src/submission-store';
@@ -432,6 +434,42 @@ function successorOf(ctx: HubContext, held: RunnerAttempt): RunnerAttempt {
 }
 
 describe('runner brief', () => {
+  test("names the project's secrets, never their values, only to the agents of a protocol-6 runner", () => {
+    const { ctx } = createTestContext();
+    setSecret(ctx, { name: 'DATS_TOKEN', value: 'value-of-the-token', file: false }, 'user:alice');
+    setSecret(ctx, { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true }, 'user:alice');
+    const held = addRunnerAttempt(ctx);
+    // addRunner's runner speaks protocol 1, as a v0.3.0 runner speaks 4: neither puts secrets in the environment.
+    expect(buildBrief(ctx, held.agent)).not.toContain('Secrets in your environment');
+    ctx.db.query('UPDATE runners SET protocol = 6 WHERE id = $id').run({ id: held.runner.id });
+    const brief = buildBrief(ctx, held.agent);
+    expect(brief).toContain(
+      'Secrets in your environment: DATS_TOKEN, KUBECONFIG (a file path). Never print, log, commit or message their values.',
+    );
+    expect(brief).not.toContain('value-of-the-token');
+    expect(buildAttemptSpec(ctx, held.attempt).brief).toContain('Secrets in your environment: DATS_TOKEN');
+  });
+
+  test('the lead and a review agent get no secrets line: they hold no @ resource', () => {
+    const { ctx } = createTestContext();
+    setSecret(ctx, { name: 'GAME_TOKEN', value: 'value-of-the-token', file: false }, 'user:alice');
+    const lead = addRunnerLead(ctx);
+    const [review] = createTasks(ctx, [newTask({ kind: 'review' })], 'user:alice');
+    const reviewer = addRunnerAttempt(ctx, { taskId: review?.id });
+    const worker = addRunnerAttempt(ctx);
+    ctx.db.query('UPDATE runners SET protocol = 6').run();
+    expect(buildBrief(ctx, lead.agent)).not.toContain('Secrets in your environment');
+    expect(buildBrief(ctx, reviewer.agent)).not.toContain('Secrets in your environment');
+    expect(buildBrief(ctx, worker.agent)).toContain('Secrets in your environment: GAME_TOKEN.');
+  });
+
+  test("a protocol-6 runner's agents get no secrets line while the project has none", () => {
+    const { ctx } = createTestContext();
+    const held = addRunnerAttempt(ctx);
+    ctx.db.query('UPDATE runners SET protocol = 6 WHERE id = $id').run({ id: held.runner.id });
+    expect(buildBrief(ctx, held.agent)).not.toContain('Secrets in your environment');
+  });
+
   test('names the branch and the task pack, says how to finish, and has no hello code and no path', () => {
     const { ctx } = createTestContext();
     updateGoal(ctx, { text: 'Ship the parser.', baseVersion: 0 }, 'user:alice');
@@ -816,7 +854,8 @@ describe('never idle: the guides, the goal and the situation report', () => {
       'kind curation: only such tasks may change AGENTS.md',
       'interface contracts (API shapes, data models, file layout)',
       // The idle nudge counts the same: every worker slot, busy or free.
-      'Keep as many ready, independent tasks as there are worker slots, busy or free.',
+      'Keep as many ready, independent tasks as there are worker slots, busy or free; tasks waiting on dependencies ' +
+        'or a resource fill none.',
       'well under an hour of agent work',
       'owned paths that include their tests',
       'one owner',
@@ -838,13 +877,22 @@ describe('never idle: the guides, the goal and the situation report', () => {
       expect([part, live.includes(part)]).toEqual([part, false]);
     }
     const { ctx: other } = createTestContext();
-    const runner = section(buildBrief(other, addRunnerLead(other).agent), '## Your duties as lead');
-    expect(runner).toContain(live.slice('## Your duties as lead\n'.length));
-    // Ready tasks get every free slot without it; a lower target it sets stays until it raises it again.
+    const held = addRunnerLead(other);
+    // addRunner's runner speaks protocol 1: an older runner's bridge knows neither field, so its lead hears no line.
+    const old = section(buildBrief(other, held.agent), '## Your duties as lead');
+    expect(old).not.toContain(LEAD_LEVELS_LINE);
+    other.db.query('UPDATE runners SET protocol = $p WHERE id = $id').run({ p: SPEC_LEVELS_PROTOCOL, id: held.agent.runnerId });
+    const runner = section(buildBrief(other, held.agent), '## Your duties as lead');
+    // Both end with the model and effort line, after the runner lead's own lines.
+    expect(live).toEndWith(`\n${LEAD_LEVELS_LINE}`);
+    expect(runner).toEndWith(`\n${LEAD_LEVELS_LINE}`);
+    expect(runner).toContain(live.slice('## Your duties as lead\n'.length, -LEAD_LEVELS_LINE.length));
+    // Ready tasks get every free slot without it, and it cannot lower the target: only people do.
     expect(runner).toContain(
-      "Ready tasks already get every free worker slot, up to the project's cap; `request_agents` sets a lower target, " +
-        'which stays until you call it again with a higher count (up to the cap).',
+      'Ready tasks get every free worker slot up to the cap; `request_agents` can raise a target people ' +
+        'lowered, never lower it.',
     );
+    expect(runner).toContain('tasks waiting on dependencies or a resource fill none.');
     expect(runner).not.toContain('Ask for more runner agents');
     expect(runner).toContain(
       '- Between wake-ups you wait; each wake-up brings your messages, after a situation report.',
@@ -1074,12 +1122,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
     // R-1 has two slots: the runner worker that came with the lead takes one.
     const lead = addRunnerLead(ctx);
     const by = `agent:${lead.agent.id}`;
-    const [parser] = createTasks(ctx, [newTask({ title: 'Parser', ownedPaths: ['src/parser/**'] })], by);
+    const [parser] = createTasks(ctx, [newTask({ title: 'Parser', ownedPaths: ['src/parser/**', '@parser-db'] })], by);
     claimTask(ctx, parser?.id as string, addAgent(ctx, 'bob'));
     const [lexer, settings, ...pages] = createTasks(
       ctx,
       [
-        newTask({ title: 'Lexer', ownedPaths: ['src/parser/lexer.ts'] }),
+        newTask({ title: 'Lexer', ownedPaths: ['src/lexer/**', '@parser-db'] }),
         newTask({ title: 'Settings', ownedPaths: ['.claude/settings.json'] }),
         ...Array.from({ length: 10 }, (_, n) => newTask({ title: `Page ${n}`, ownedPaths: [`src/page${n}/**`] })),
       ],
@@ -1091,12 +1139,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
     expect(started.map((attempt) => attempt.taskId)).toEqual([pages[0]?.id]);
     const full = waiting.get(pages[1]?.id as string);
     const report = situationReport(ctx);
-    // The lexer waits for the parser's paths; seven pages share one reason; the task left to live chats is in its own
-    // lines.
+    // The lexer waits for the resource the parser holds; seven pages share one reason; the task left to live chats is
+    // in its own lines.
     expect(report).toContain(
       [
         'Ready, cannot start now:',
-        `- ${lexer?.id}: its owned paths overlap those of ${parser?.id}`,
+        `- ${lexer?.id}: it waits for the resource @parser-db, held by ${parser?.id}`,
         `- ${pages.slice(1, 8).map((page) => page.id).join(', ')}: ${full}`,
         'and 2 more.',
       ].join('\n'),

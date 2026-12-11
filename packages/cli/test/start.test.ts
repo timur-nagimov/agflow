@@ -7,6 +7,7 @@ import { NO_TESTS_LINE, NewTaskSchema } from '@agflow/core';
 import { getCurrentGoal } from '@agflow/hub/src/goal';
 import { listStandingRules } from '@agflow/hub/src/messages';
 import { getProject } from '@agflow/hub/src/project';
+import { projectFormat } from '@agflow/hub/src/project-format';
 import { createTasks } from '@agflow/hub/src/tasks';
 import { PrepConfigSchema } from '@agflow/runner/src/prep/config';
 import { UsageError, parseArgs } from '../src/args';
@@ -15,7 +16,7 @@ import { KEYCHAIN_SERVICE, findOperatorToken, operatorTokenCommand } from '../sr
 import { type RunCommand, runCommand } from '../src/run';
 import { describeStack, seedFiles } from '../src/seed';
 import type { SpecFile } from '../src/spec';
-import { type StartDeps, askTerminal, parseDeadline, repoOf, startCommand } from '../src/start';
+import { type StartDeps, askTerminal, parseDeadline, parseFormat, repoOf, startCommand } from '../src/start';
 import { HUB_URL, hubFixture } from './fixture';
 
 const TOKEN = 'op-0123456789abcdef0123456789abcdef';
@@ -239,6 +240,105 @@ describe('the seed files', () => {
   });
 });
 
+describe('the seeds per format', () => {
+  const specs: SpecFile[] = [{ name: 'rules.md', bytes: new TextEncoder().encode('# Rules\n'), text: '# Rules\n' }];
+
+  /** The seed written into a new directory; gives the directory and the files. */
+  function written(format: 'game' | 'ops', stack: string | null) {
+    const dir = tempDir();
+    const files = seedFiles({ name: 'p', stack, specs, format });
+    for (const file of files) {
+      mkdirSync(join(dir, file.path, '..'), { recursive: true });
+      writeFileSync(join(dir, file.path), file.content);
+    }
+    return { dir, files, content: (path: string) => files.find((file) => file.path === path)?.content as string };
+  }
+
+  test('every seeded script of every format and stack is valid bash', () => {
+    for (const format of ['product', 'game', 'ops'] as const) {
+      for (const stack of ['python', 'typescript', 'Go with Gin', null]) {
+        const dir = tempDir();
+        for (const file of seedFiles({ name: 'p', stack, specs, format })) {
+          if (!file.path.endsWith('.sh')) continue;
+          writeFileSync(join(dir, 'script.sh'), file.content);
+          const ran = runCommand(['bash', '-n', join(dir, 'script.sh')], { env: { PATH: '/usr/bin:/bin' } });
+          expect([format, stack, file.path, ran.code, ran.stderr]).toEqual([format, stack, file.path, 0, '']);
+        }
+      }
+    }
+  });
+
+  test('a game gets a bot layout, scripts/play.sh in place of the demo, logs/ ignored, and a check of the offline tests', () => {
+    const { dir, files, content } = written('game', 'python');
+    expect(files.map((file) => file.path)).toEqual([
+      'SPEC.md',
+      'docs/spec/rules.md',
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.agflow/config.json',
+      'scripts/install.sh',
+      'scripts/check.sh',
+      'scripts/play.sh',
+      '.gitignore',
+    ]);
+    expect(files.filter((file) => file.executable).map((file) => file.path)).toEqual([
+      'scripts/install.sh',
+      'scripts/check.sh',
+      'scripts/play.sh',
+    ]);
+    const agents = content('AGENTS.md');
+    for (const words of ['game hackathon', 'API client', 'bot loop', 'Strategies', '`logs/`', '`docs/games/`', 'GAME_URL', 'GAME_TOKEN', '`@game`', '## Definition of done']) {
+      expect([words, agents.includes(words)]).toEqual([words, true]);
+    }
+    expect(content('.gitignore')).toContain('logs/\n');
+    expect(content('scripts/check.sh')).toBe(seedFiles({ name: 'p', stack: 'python', specs }).find((file) => file.path === 'scripts/check.sh')?.content as string);
+    // play.sh needs the server and the token, and says so.
+    const bare = runCommand(['bash', 'scripts/play.sh'], { env: { PATH: '/usr/bin:/bin' }, cwd: dir });
+    expect(bare.code).not.toBe(0);
+    expect(bare.stderr).toContain('GAME_URL');
+    const env = { PATH: '/usr/bin:/bin', GAME_URL: 'http://127.0.0.1:9', GAME_TOKEN: 't' };
+    const noBot = runCommand(['bash', 'scripts/play.sh'], { env, cwd: dir });
+    expect([noBot.code, noBot.stderr]).toEqual([1, 'no bot yet: add a play entry under [project.scripts] in pyproject.toml\n']);
+    const config = PrepConfigSchema.safeParse(JSON.parse(content('.agflow/config.json')));
+    expect(config.error?.issues ?? []).toEqual([]);
+  });
+
+  test('ops gets runbooks and scripts, and a check of their shell syntax that runs no tests', () => {
+    const { dir, files, content } = written('ops', null);
+    expect(files.map((file) => file.path)).toEqual([
+      'SPEC.md',
+      'docs/spec/rules.md',
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.agflow/config.json',
+      'scripts/install.sh',
+      'scripts/check.sh',
+      'docs/STATE.md',
+      '.gitignore',
+    ]);
+    const agents = content('AGENTS.md');
+    for (const words of ['live-operations hackathon', '`docs/STATE.md`', '`docs/ops-log/<task id>.md`', '`scripts/`', '`@<service>`']) {
+      expect([words, agents.includes(words)]).toEqual([words, true]);
+    }
+    const env = { PATH: '/usr/bin:/bin' };
+    expect(runCommand(['bash', 'scripts/install.sh'], { env, cwd: dir }).code).toBe(0);
+    const good = runCommand(['bash', 'scripts/check.sh'], { env, cwd: dir });
+    expect(good.code).toBe(0);
+    expect(good.stdout.split('\n')).toContain(NO_TESTS_LINE);
+    writeFileSync(join(dir, 'scripts/restart.sh'), 'if then\n');
+    expect(runCommand(['bash', 'scripts/check.sh'], { env, cwd: dir }).code).not.toBe(0);
+    const config = PrepConfigSchema.safeParse(JSON.parse(content('.agflow/config.json')));
+    expect(config.error?.issues ?? []).toEqual([]);
+  });
+
+  test('--format is product, game or ops, product by default', () => {
+    expect(parseFormat(undefined)).toBe('product');
+    expect(parseFormat('game')).toBe('game');
+    expect(parseFormat('ops')).toBe('ops');
+    expect(() => parseFormat('jury')).toThrow(UsageError);
+  });
+});
+
 describe('the arguments', () => {
   test('a repository is owner/name on GitHub or a URL git can clone', () => {
     expect(repoOf('acme/afisha')).toEqual({ url: 'https://github.com/acme/afisha', slug: 'acme/afisha', name: 'afisha' });
@@ -321,6 +421,23 @@ describe('agflow start', () => {
     expect(text()).toContain('docs/spec/mockup.png: SPEC.md asks the first task to transcribe it');
     expect(text()).toContain(`The hub's project is now "afisha"`);
     expect(text()).toContain(HUB_URL);
+  });
+
+  test('--format game seeds the bot, sets the format on the hub and a goal of the best score', async () => {
+    const s = await setup();
+    const { io, text } = capture();
+    const argv = ['start', '--spec', s.spec, '--repo', s.origin, '--stack', 'python', '--format', 'game'];
+    expect(await startCommand(parseArgs(argv), io, s.deps)).toBe(0);
+    expect(await gitIn(s.origin, ['show', 'main:scripts/play.sh'])).toContain('GAME_TOKEN');
+    expect(projectFormat(s.hub.ctx)).toBe('game');
+    expect(getCurrentGoal(s.hub.ctx)?.text).toContain("raise the team's leaderboard score until the deadline");
+    expect(text()).toContain('format game');
+    // ops posts no stack rule without --stack.
+    const ops = ['start', '--spec', s.spec, '--repo', s.origin, '--format', 'ops', '--yes'];
+    expect(await startCommand(parseArgs(ops), io, s.deps)).toBe(0);
+    expect(projectFormat(s.hub.ctx)).toBe('ops');
+    expect(listStandingRules(s.hub.ctx)).toEqual([]);
+    expect(getCurrentGoal(s.hub.ctx)?.text).toContain('Keep the stand SPEC.md describes');
   });
 
   test('a repository with commits gets the seed as a new commit on top', async () => {

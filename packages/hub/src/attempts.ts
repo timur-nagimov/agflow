@@ -35,7 +35,8 @@ import {
   ladderStep,
   leadAttemptId,
   localPinRefs,
-  modelClass,
+  modelKey,
+  resolveModel,
   plannedTaskMove,
   quoteLines,
   restoreSet,
@@ -90,6 +91,7 @@ import { HubError, badRequest, conflict, forbidden, notFound } from './errors';
 import type { Emit } from './events';
 import { assembleHandoffNote, failoverNote, handoffWritten } from './handoff';
 import { emptySeat, insertLeadNote, seatHolderId, takeSeat } from './hub-state';
+import { attemptEffort, getAgentLevels } from './levels';
 import { insertMessage } from './messages';
 import { placementSnapshot } from './placement';
 import { getProject } from './project';
@@ -113,7 +115,7 @@ import {
   getTask,
   listTasks,
   move,
-  overlappingPathHolder,
+  resourceHolder,
   setAgentTask,
   strandedDependents,
   writeTask,
@@ -199,14 +201,20 @@ export function buildAttemptSpec(
   const successor = isSuccessor(ctx, attempt);
   const review = task === null ? null : reviewTarget(ctx, task.id);
   const feedback = Boolean(task?.feedback);
+  const levels = getAgentLevels(ctx);
+  const effort = attemptEffort(levels, attempt.role, task);
   return {
     attemptId: attempt.id,
     taskId: attempt.taskId,
     role: attempt.role,
     vendor: attempt.vendor,
-    model,
+    // The task's model, else the project's for the attempt's model class; null: the runner's.
+    model:
+      model ?? resolveModel(levels, { role: attempt.role, vendor: attempt.vendor, tier: task?.tier, model: task?.model }),
     // Only a strong task names its tier: a start without one is standard to every runner, the older ones included.
     ...(task?.tier === 'strong' ? { tier: 'strong' as const } : {}),
+    // The gateway leaves it out for a runner older than protocol 6, as it does the tier for one older than 3.
+    ...(effort !== null ? { effort } : {}),
     fence: attempt.fence,
     hubUrl: ctx.config.publicUrl,
     repo: { url: getProject(ctx).repo, mainBranch: ctx.config.mainBranch },
@@ -270,7 +278,7 @@ export function startRunnerAttempt(ctx: HubContext, input: StartAttemptInput): S
     const runner = findRunnerRow(ctx, input.runnerId);
     if (!runner) throw notFound(`runner ${input.runnerId}`);
     const task = checkStart(ctx, input);
-    if (task?.placement) {
+    if (task?.placement || task?.model) {
       const snapshot = placementSnapshot(ctx);
       const slot = snapshot.runners.find((slot) => slot.id === input.runnerId);
       const refusal = slot && taskPlacementRefusal(task, slot, input.vendor);
@@ -569,7 +577,9 @@ export function resumeAttempt(ctx: HubContext, input: ResumeInput): ResumedAttem
     if (placementTask?.placement) {
       const snapshot = placementSnapshot(ctx);
       const slot = snapshot.runners.find((slot) => slot.id === before.runnerId);
-      const refusal = slot && taskPlacementRefusal(placementTask, slot, before.vendor);
+      // Only the placement binds a resume: it keeps its start's model and vendor, whatever model the task got since.
+      const placement = { placement: placementTask.placement, model: null };
+      const refusal = slot && taskPlacementRefusal(placement, slot, before.vendor);
       if (!slot || refusal) throw conflict(`task placement refused: ${refusal ?? 'runner unavailable'}`);
     }
     const pending = pendingResumeOf(ctx, before.id);
@@ -992,25 +1002,30 @@ export function ladderRequirement(ctx: HubContext, taskId: string): LadderRequir
 // ---------------------------------------------------------------------------
 
 /**
- * The model an attempt runs (modelClass): its role's, or the lead's when its start named the strong tier. A resume
- * keeps the model of the start, so a tier the task got since (update_task) does not count.
+ * The key of the model an attempt runs (core's modelKey): the model its start named, else the runner's own model for
+ * its model class, its role's or the lead's when its start named the strong tier. A resume keeps the model of the
+ * start, so a model or tier the task got since (update_task) does not count.
  */
-function attemptModel(ctx: HubContext, attempt: Attempt): AgentRole {
+function attemptModel(ctx: HubContext, attempt: Attempt): string {
   const row = ctx.db
     .query(
-      `SELECT json_extract(payload, '$.attempt.tier') AS tier FROM runner_commands
-       WHERE attempt_id = $attemptId AND kind = 'start_attempt' ORDER BY rowid DESC LIMIT 1`,
+      `SELECT json_extract(payload, '$.attempt.tier') AS tier, json_extract(payload, '$.attempt.model') AS model
+       FROM runner_commands WHERE attempt_id = $attemptId AND kind = 'start_attempt' ORDER BY rowid DESC LIMIT 1`,
     )
-    .get({ attemptId: attempt.id }) as { tier: string | null } | null;
-  return modelClass(attempt.role, row?.tier === 'strong' ? 'strong' : undefined);
+    .get({ attemptId: attempt.id }) as { tier: string | null; model: string | null } | null;
+  const runner = attempt.runnerId === null ? null : findRunnerRow(ctx, attempt.runnerId);
+  const reported = runner ? runnerInfo(runner).vendors.find((one) => one.vendor === attempt.vendor) : undefined;
+  const tier = row?.tier === 'strong' ? 'strong' : undefined;
+  return modelKey(null, { role: attempt.role, vendor: attempt.vendor, tier, model: row?.model }, reported?.models);
 }
 
 /**
  * Whether a rejection can go back to its author (design 6.9, step 1): the author's attempt is holding and resumable, on
  * an online runner where its vendor is usable for the attempt's model (attemptModel), by core's usableVendors over the
- * placement snapshot (X-46), and no other task holds paths that overlap the task's. It needs no free slot: a resume is
- * no start, and its runner takes it even when full, for as long as the review round lasts. Review rounds are the
- * ladder's.
+ * placement snapshot (X-46), and no other task holds an exclusive resource (an "@" entry) the task names. Files another
+ * task owns too do not stop it, as they do not stop dispatch: a conflict shows when the author merges main before it
+ * submits. It needs no free slot: a resume is no start, and its runner takes it even when full, for as long as the
+ * review round lasts. Review rounds are the ladder's.
  */
 export function authorCanResume(ctx: HubContext, task: Task, attempt: Attempt): boolean {
   if (attempt.status !== 'holding' || !attempt.resumable || attempt.runnerId === null) return false;
@@ -1019,7 +1034,7 @@ export function authorCanResume(ctx: HubContext, task: Task, attempt: Attempt): 
   if (!runner || runner.state !== 'online') return false;
   const usable = usableVendors(snapshot, runner, attemptModel(ctx, attempt)).usable;
   if (!usable.some(({ slot }) => slot.vendor === attempt.vendor)) return false;
-  return overlappingPathHolder(ctx, task) === null;
+  return resourceHolder(ctx, task) === null;
 }
 
 export interface RejectionInput {
@@ -1819,8 +1834,8 @@ function endOnExit(
  * attempt.quota (design 6.10, quota_wait; X-14). The account's quota is stored when the event names the account; a
  * null account id updates no account (X-21), and its exhaustion, a limit of one model or paid usage the runner refuses,
  * keeps the attempt's model off the account until the reset (setLimited), so its successor does not meet the same
- * limit. The model is the one the attempt started on (attemptModel): the role's, or the lead's for a strong task's
- * worker.
+ * limit. The model is the one the attempt started on (attemptModel): the one its start named, else the runner's own
+ * for its role, or the lead's for a strong task's worker.
  * An exhaustion moves a running attempt to quota_wait until its reset, and state ok, which the runner reports when it
  * resumes the waiting turn, moves it back to running. A waiting attempt keeps its runner lease, renewed by heartbeats
  * like any other.

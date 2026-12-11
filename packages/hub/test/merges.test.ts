@@ -9,7 +9,7 @@ import { queueMerges } from '../src/merges';
 import { listMessages } from '../src/messages';
 import { markGitNotReady } from '../src/runners';
 import { readySet, withWaitReason } from '../src/scheduler';
-import { getTask, move, overlappingPathHolder } from '../src/task-store';
+import { getTask, move, overlappingPathHolder, pathHolders } from '../src/task-store';
 import { acceptTask, createTasks, markMerged } from '../src/tasks';
 import { type RunnerAttempt, addRunner, addRunnerAttempt, createTestContext, newTask } from './helpers';
 
@@ -313,16 +313,19 @@ describe('dependencies and paths with AGFLOW_AUTO_MERGE', () => {
     expect(getTask(ctx, dependent?.id as string).status).toBe('ready');
   });
 
-  test('accepted and merging work keeps holding its owned paths until it is merged', () => {
-    const { ctx, held, taskId } = setup({ ownedPaths: ['src/config/**'] });
+  test('accepted and merging work keeps holding its files until it is merged, and no longer its resources', () => {
+    const { ctx, held, taskId } = setup({ ownedPaths: ['src/config/**', '@config-service'] });
     acceptTask(ctx, taskId, 'user:alice');
-    const [overlapping] = createTasks(ctx, [newTask({ title: 'Tune the config', ownedPaths: ['src/config/**'] })], 'user:alice');
+    const paths = ['src/config/**', '@config-service'];
+    const [overlapping] = createTasks(ctx, [newTask({ title: 'Tune the config', ownedPaths: paths })], 'user:alice');
     expect(overlappingPathHolder(ctx, overlapping!)?.id).toBe(taskId);
-    expect(readySet(ctx).map((candidate) => candidate.id)).not.toContain(overlapping?.id);
+    // Its resource went at submit (heldPaths); its files, which dispatch only puts last, stay held until the merge.
+    expect(pathHolders(ctx)).toEqual([{ id: taskId, ownedPaths: ['src/config/**'] }]);
+    expect(readySet(ctx).map((candidate) => candidate.id)).toContain(overlapping?.id);
     const [merge] = merges(ctx, held.runner.id);
     recordResult(ctx, held.runner.id, { commandId: merge?.id as string, ok: true, data: { status: 'merged', sha: sha('f') } });
     expect(overlappingPathHolder(ctx, overlapping!)).toBeNull();
-    expect(readySet(ctx).map((candidate) => candidate.id)).toContain(overlapping?.id);
+    expect(pathHolders(ctx)).toEqual([]);
   });
 
   test('without auto merge, an accepted task releases its dependents and its paths at once', () => {

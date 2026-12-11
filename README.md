@@ -39,16 +39,20 @@ AGFLOW_PROJECT_NAME=demo AGFLOW_PROJECT_REPO=https://github.com/you/demo bun run
 
 Open `http://localhost:8787` and sign in. Its pages:
 
-- **Board.** Tasks by status, and a form for new tasks. A ready task that did not start says why in one line, as the scheduler's last tick found it: no free worker slot, no runner that can take it, its dependencies, another task holding its paths, a failing check of `main` it is parked for, a paused project, the churn guard, and so on. A task agflow keeps failing to merge into `main` (`AGFLOW_AUTO_MERGE`) shows under Needs attention with how many merges failed and the last error.
+- **Board.** Tasks by status, and a form for new tasks. A ready task that did not start says why in one line, as the scheduler's last tick found it: no free worker slot, no runner that can take it, its dependencies, a resource another task holds (an `@` owned path), files that overlap a running task's (such a task starts once no task without an overlap waits), a failing check of `main` it is parked for, a paused project, the churn guard, and so on. A task agflow keeps failing to merge into `main` (`AGFLOW_AUTO_MERGE`) shows under Needs attention with how many merges failed and the last error. Each column shows the 25 cards that changed last, in its own order (Done and Closed newest first), with **Show all N**.
 - **Task page.** Contract, submissions and their outcomes, notes, thread and history; accept, reject, mark merged, unblock and cancel. Runner tasks add attempts (vendor/model, runner, status, end reason, WIP ref/SHA and times), attempt logs, handoff/restatement/late-work notes, and Take over / Hand back with commands. Protected tasks are marked "live chat only".
-- **Goal.** Edit the goal, read the lead's notes on it (one written for an older version of the goal starts with "(goal vN)") and messages, pause or resume work, and toggle **Runner leads**. The lead seat shows whether a live chat or a runner holds it, with wake-ups since rotation. When the seat has been empty for 2 minutes while the project runs, people get one message saying why no lead can start and what to do ([details](docs/deploy-hub.md#when-the-hub-writes-to-people)).
+- **Goal.** Edit the goal, read the lead's notes on it (one written for an older version of the goal starts with "(goal vN)") and messages, pause or resume work, and toggle **Runner leads**. Below the goal come the project's **Format**, its **Timeline** (start, stages, deadline), the **Lead** seat, **Agent models and effort** and **Secrets**. The lead seat shows whether a live chat or a runner holds it, with wake-ups since rotation. When the seat has been empty for 2 minutes while the project runs, people get one message saying why no lead can start and what to do ([details](docs/deploy-hub.md#when-the-hub-writes-to-people)).
 - **Agents.** Runner, attempt and phase, with Interrupt, Stop, Stop and hold, Replace and Take over where applicable. Stop replaces Release for runner work. A runner lead offers Interrupt, Stop and Replace; it has no Hold or Take over action. Only people stop and hold a worker: the hub refuses a hold from the lead, which stops a worker without one.
 - **Runners.** Owner, state and why, capacity/free slots, power, disk, keep-awake, git readiness and last push. Vendor details show readiness, binary versions, plan, managed policy, quota windows, ceilings, paid usage and owner-away state; profiles show weakened items. Only the owner can edit capacity, keep-awake, drain, ceilings and paid usage, or retire a runner.
 - **Approvals** (`#/approvals`). Your pending requests, with a badge in the navigation, full command, working directory, reason, any manifest diff and time left. Read the escalation warning before approving or declining.
-- **Load.** One row per account (owner and vendor): plan, slots taken on the owner's runners, 5-hour and weekly use against the ceilings, reset time and state. Below it the project's numbers: workers running against the target and the cap, ready and dispatchable tasks, tasks waiting on dependencies, submitted and accepted-not-merged tasks with the oldest age, merges in the last hour, the deadline, the free slot minutes of the last hour and, with `AGFLOW_AUTO_MERGE`, where the check of `main` last passed or since when it fails, with the task that fixes it. The top strip shows workers running against the cap, ready tasks and free slots on every page.
+- **Load.** One row per account (owner and vendor): plan, slots taken on the owner's runners, 5-hour and weekly use against the ceilings, reset time and state. Below it the project's numbers: workers running against the target and the cap, ready and dispatchable tasks, tasks waiting on dependencies, submitted and accepted-not-merged tasks with the oldest age, merges in the last hour, the deadline, the free slot minutes of the last hour and, with `AGFLOW_AUTO_MERGE`, where the check of `main` last passed or since when it fails, with the task that fixes it. Above them, **Why slots idle**: the worker target, which people set there (**Use every slot** clears it, so the cap holds), each runner's slots and whether it can take a worker now, and why work waits, grouped by kind with counts and example tasks: runners full, offline or unfit, quota, overlapping files, a resource, dependencies (the tasks blocked on them included), the target or cap, and a hold. The top strip shows workers running against the cap, ready tasks and free slots on every page.
 - **Messages.** Steer the lead and the agents; mark a message as a standing rule.
 - **Timeline.** Everything that happened, live, including runner and attempt events and filters.
-- **Knowledge.** Standing rules, and search across tasks, messages and the goal.
+- **Knowledge.** Active standing rules with their total characters and how many fit in the lead's brief. Select several and retire them together with a reason; retired rules stay in a collapsed list. Search across tasks, messages and the goal.
+
+Long lists stay short: the timeline, messages, agents, and a task's notes, thread, attempts and submissions show the newest 200, with **Show more** (the hub returns at most 500 messages and the timeline 1,000 events).
+
+**Standing rules.** Every brief shows as many standing rules as fit, newest first. People retire any rule on the Knowledge page. The lead has two tools: `list_rules` (every active rule: id, author, length and the first 200 characters) and `retire_rules` (ids and a reason), which retires only rules that agents wrote. When more than 12 rules are active, or the lead's brief cannot show them all, agflow asks the lead, at most once an hour, to merge them into a few rules under 600 characters each, retire the ones they replace, drop rules about past deadlines, finished tasks or stages that are over, and name to people their rules that look out of date ([details](docs/deploy-hub.md#when-the-hub-writes-to-people)).
 
 To try the UI without agents, run the demo hub. It keeps a made-up project in memory, and one of its agents reports progress every few seconds:
 
@@ -92,7 +96,7 @@ agflow join --role worker --vendor both
 
 `join` also lets these chats call agflow's own tools without asking each time: it adds the rule `mcp__agflow` to Claude Code's local permissions and sets `default_tools_approval_mode = "approve"` for the agflow server in Codex. Other tools still ask as usual.
 
-Each chat calls `hello` with the code from its brief, then works with `list_tasks`, `claim_task` and `submit`. A claimed task gets its own branch in `.worktrees/agflow/<task>`. `agflow leave` undoes `join`, and `agflow status` shows the hub, your account and the joined repositories.
+Each chat calls `hello` with the code from its brief, then works with `list_tasks`, `claim_task` and `submit`. `list_tasks` without a status lists every open task and the 20 closed (merged, cancelled or failed) ones that changed last; pass `status` to list every match. A claimed task gets its own branch in `.worktrees/agflow/<task>`. `agflow leave` undoes `join`, and `agflow status` shows the hub, your account and the joined repositories.
 
 ## Set up and run a runner
 
@@ -156,7 +160,7 @@ its runners move to it by themselves.
 ```bash
 agflow operator-token set < operator-token.txt    # once: the hub's AGFLOW_OPERATOR_TOKEN, kept in the Keychain
 agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/afisha --create \
-  --collaborator bob --stack python --deadline +36h
+  --collaborator bob --stack python --starts +30m --stage "+24h Final rounds: switch servers" --deadline +36h
 ```
 
 - **The spec.** Each `--spec` is a file or a URL, which curl downloads. Markdown and text are taken as they are, a PDF
@@ -185,10 +189,20 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
   its backup folder, empties the old project (tasks, attempts, messages, events, the goal, approvals), keeps sign-ins,
   runners and vendor accounts, and sets the goal: implement SPEC.md, then keep improving the product until the
   deadline. A standing rule names the stack. `--deadline` is an ISO 8601 date and time with a zone, such as
-  `2026-11-16T18:00:00+03:00`, or a span such as `+36h`. When it passes, the hub pauses the project, holds merges into
-  `main` and tells people and the lead where `main` stands; Resume in the web UI goes on, and a mistyped deadline
-  pauses the run at that time ([At the deadline](docs/deploy-hub.md#at-the-deadline)). The hub is the one
+  `2026-11-16T18:00:00+03:00`, or a span such as `+36h` or `+90m`. When it passes, the hub pauses the project, holds
+  merges into `main` and tells people and the lead where `main` stands; Resume in the web UI goes on, and a mistyped
+  deadline pauses the run at that time ([At the deadline](docs/deploy-hub.md#at-the-deadline)). The hub is the one
   `agflow login` signed in to, or `--hub <url>`.
+- **`--format game|ops`** seeds a game bot or an ops repository in place of a product, and sets the project's
+  format ([Formats](#formats-product-game-and-ops)).
+- **The timeline.** `--starts <time>` sets the start (by default the reset's time), and each
+  `--stage "<time> <name>[: <note>]"` adds a stage (up to 12), with times as `--deadline` takes them. People edit the
+  start, stages and deadline on the Goal page; every page's header shows the current stage, the time to the next one
+  and to the deadline, with a progress bar (none without a deadline), and Load shows the whole timeline. When a stage
+  starts, people and the lead get one message with its name, time and note, so the note is where to write what must
+  happen then; a stage entered, re-added or moved back after its time stays silent. The lead's report shows the
+  current and next stage.
+  See [Enter a hackathon schedule](docs/deploy-hub.md#enter-a-hackathon-schedule).
 - **A project with tasks.** Before it changes anything, `agflow start` asks
   `This replaces the hub's project <name> (<n> tasks); its database is archived. Continue? [y/N]`. Without a
   terminal it refuses, unless `--yes` is given, which also skips the question. A project with no task is replaced
@@ -197,6 +211,76 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
 The operator token is read from `AGFLOW_OPERATOR_TOKEN`, then from the Keychain item `agflow-operator`, then from
 `~/.agflow/operator-token` (mode 600). Whoever holds it can replace the hub's project, so prefer the Keychain. A
 runner of an older agflow, which does not hear the project from the hub, keeps the old repository until it restarts.
+
+### Formats: product, game and ops
+
+agflow was made for one hackathon format, a product built from a spec for a jury. `agflow start --format` picks one of
+three, and people change it later on the web Goal page (or with `PUT /api/project/format`, `{"format": "game"}`):
+
+- **product** (the default): as above. The lead plans a skeleton task, a checklist of the spec's requirements and,
+  once the spec is covered, defects, tests, demo polish and features; the hub runs demo checks.
+- **game**: a bot plays an online game through the organisers' API and the leaderboard score is all that counts. The
+  seed's AGENTS.md lays out an API client, the bot loop, strategies, `logs/` (ignored by git) and `docs/games/` for
+  reports, and `scripts/play.sh` plays on the server `GAME_URL` names with the token in `GAME_TOKEN`; the check runs
+  the offline tests. The lead plans a skeleton (client, logging bot loop, play script, offline tests, a simulator or
+  log replay), keeps one player task running, changes strategy on evidence from the games, and points the bot at the
+  final server before the final rounds. No demo checks.
+- **ops**: the team's stand is production and its uptime is scored while failures are injected. The seed holds
+  AGENTS.md for runbooks and scripts, `docs/STATE.md` (the stand as the team knows it) and a check that only reads the
+  scripts' shell syntax (`bash -n`); each task logs its changes in `docs/ops-log/<task id>.md`, one file per task so
+  their merges never conflict. The lead plans a survey, two or three watch tasks and tasks of kind `ops`, and fixes in
+  the order restore, cause, recurrence, alert. No demo checks, and no stack rule unless `--stack` is given.
+
+The format changes only the lead's guide (the game and ops lines take the place of the product-only ones, so its brief
+does not grow) and the idle nudge's planning order, the seeds and the demo check; the hub stores it as
+`project.format_set` events, without a migration. A change tells the lead to read its brief again (`get_brief`).
+Agents reach a game server or a stand only on runners with the open profile (`agflow runner setup --preset
+hackathon`, [Runner permissions and risks](#runner-permissions-and-risks)): under the standard one their commands
+reach package registries alone.
+
+**Tasks of kind `ops`** do their work on a live system (a game server, a stand) rather than in the repository. Their
+worker hears that it acts on the live stand: change only what the contract names, write how to undo each change
+before making it, check the service's health and traffic after it, and log it in `docs/ops-log/<task id>.md`. The hub
+never sends an ops task to an agent review (`AGFLOW_REVIEW`), and with `AGFLOW_AUTO_ACCEPT` it accepts one whose check
+passed even when the check ran no tests. A lead on a runner of an older release (before runner protocol 6), whose
+bridge does not know the kind, is told to plan such work as kind `code`.
+
+## Secrets, models and effort
+
+Agents can use credentials nobody pastes into a message: a game's team token, a kubeconfig, an SSH key. People set
+them on the Goal page (Secrets), or from a laptop with the operator token, as `agflow start` uses:
+
+```bash
+agflow secret set DATS_TOKEN < token.txt          # the value comes from standard input, never from an argument
+agflow secret set KUBECONFIG --file < kubeconfig  # the variable holds the path of a private file with the value
+agflow secret list                                # names, files and when they were set; never values
+agflow secret rm DATS_TOKEN
+```
+
+A name is `A-Z`, `0-9` and `_`, up to 64 characters, starting with a letter, and not one agflow, the vendors, git or
+the shell use (`AGFLOW_*`, `CLAUDE_*`, `CODEX_*`, `GIT_*`, `PATH`, `HOME`, `SHELLOPTS`, ...); a value holds at most
+64 KB, and a project at most 100 secrets. Every
+runner worker on a task gets each secret as an environment variable, its commands included, from its next start or
+resume. The lead and a review's agent get none: neither holds the task's `@` resources, so with the team token or the
+stand's keys either could play or act on the stand beside the task that holds them. A
+file secret is written for each attempt, mode 0600, under the attempt's tools directory beside the vaults, outside the
+clone, and removed first when the attempt is cleaned up. Checks, dependency preparation and the check of `main` never get secrets. The hub keeps
+the values in its database (and so in its backups and archives) and sends them only in a start or resume to a runner;
+no event, message, page, API answer or log line carries one, and runners keep them in no file but the secret files. A
+worker's brief names the secrets and says never to print, log, commit or message them. A project reset clears
+them.
+
+A task may name its `model` and its reasoning `effort` (`low`, `medium`, `high`, `xhigh`, `max`): in the web UI's New
+task form, or `create_tasks` and `update_task` for the lead, whose guide says to use them for hard and research work.
+A model binds the task to its vendor: a `claude-...` id (`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`,
+`claude-haiku-5-5`) runs on Claude, any other (`gpt-6.1-sol`, ...) on Codex, and placement keeps it off an account
+where that model hit a limit (limits are kept per model id, the runner's own models included). On the Goal page (Agent models and effort) people set a model per vendor for workers and
+for the lead (also used for strong tasks), and an effort for each. An attempt runs on the task's model, else the
+project's for its role and vendor, else the runner's `runner.json` models; with the task's effort, else the project's,
+else the tier's rule below. Claude takes each effort as it is; Codex runs `max` as `xhigh`.
+
+These need runner protocol 6: deploy the hub first, then update the runners. v0.3.0 runners keep working: they get the
+model, but neither the effort nor any secret, and their agents' briefs name none.
 
 ## Runner permissions and risks
 
@@ -253,7 +337,8 @@ publication/review requirements remain in force; independent urgent work can con
 Task creation and updates accept optional `placement` constraints. For example,
 `{"placement":{"runnerIds":["R-1001"]}}` waits for R-1001 without limiting that host to one task.
 Several heavy checks may run there concurrently within runner capacity and admission checks.
-There is no task resource-group mutex or fixed one-check-per-host policy.
+There is no fixed one-check-per-host policy; name a resource only one task may use at a time as an `@` owned path
+(below).
 [RAM admission](https://github.com/timur-nagimov/agflow/pull/31) separately protects headroom for new agents.
 A waiting task stays ready and consumes no attempt. Constraints must be set before an attempt
 starts; finish/stop an open attempt before changing them. Set `placement: null` to clear them.
@@ -263,9 +348,23 @@ prose-only host restrictions need to be copied into these fields by the lead; th
 infer them from text. Quotas and explicit publication/review requirements still apply.
 Update the hub and the CLI used by runner agents so their MCP tools expose these new fields.
 
+**Every worker slot busy.** The scheduler starts ready tasks in every free worker slot, up to `AGFLOW_MAX_WORKERS`
+or a lower worker target that people set on the Load page. The lead's `request_agents` may raise the target or clear
+it (a count at the cap or above), never lower it: a lower count is answered "the worker target stays at N: agflow keeps
+every slot busy; only people lower it" and changes nothing. Owned paths that overlap are a preference, not a block: in
+each tick the ready tasks whose files overlap no task in flight start first, then the overlapping ones fill the slots
+left, in the usual order (priority, then age). The conflicts that follow are caught at submit, where the runner merges
+`main` into the branch and the author resolves them; a rejection also goes back to its author while another task holds
+overlapping files. An owned path that starts with `@`, such as `@game-server` or `@payments`, names an exclusive
+resource rather than files ([below](#dependencies-and-protected-paths)): two tasks that name the same resource never run
+at once, in flight or within one tick, and the one that waits says "it waits for the resource @game-server, held by T-7"; a resource goes in
+priority order, even when the first task that names it starts late for its files. Live chats still
+claim no task whose owned paths overlap a held task's. The idle nudge tells the lead that tasks waiting on dependencies
+or a resource fill no slot, and asks for work that can start now.
+
 Every worker's guide says what done means: every acceptance criterion holds, with no stub or TODO left, and the agent saw it hold through the product's real entry point, a test or a one-shot command; it tries inputs beyond the examples, adds a test for each criterion and never weakens, skips or deletes one, wires its work in, and reads its whole diff before it submits. Its `submit` summary starts with `Interface:`, what other tasks may call or must follow, and ends with one `gap:` line for each thing someone else must still do or check; its evidence gives one line per acceptance criterion. The lead's situation report quotes the `gap:` lines of the work the hub accepted since its last wake-up, and the review message of a runner submission that goes to the lead quotes them and the evidence. A runner worker's task pack (`.agflow/run/task.md`) quotes what the tasks it depends on said when they submitted, and names the open tasks that wait for it.
 
-With `AGFLOW_AUTO_MERGE=1`, after each merge one runner checks `main` as agflow merged it: in a fresh clone at that commit, with the dependencies prepared, as at a submission, and apart from the merges, which never wait for it. A failure creates one task at the top priority, "Fix main: the check fails after T-42", and tells people and the lead (when the task limits refuse it, agflow creates it once they allow). While `main` fails, an agent whose own check fails hears which task fixes `main`, and when the failure is not from its change it calls `declare_blocked`: agflow then parks its task, with a handoff note, no counted failure and no message to the lead, and starts it again once `main` passes, or after 45 minutes. The lead's situation report names the parked tasks, and the idle nudge counts them as dispatchable. Such an agent that stalls instead is parked the same way. A pass afterwards tells people and the lead, and cancels the fix task if nobody has started it. The Load page shows where the check of `main` passed, or since when it fails. Only runners of this release (runner protocol 4) that can prepare dependencies, as `agflow runner status` shows, check `main`: upgrade the hub first, then the runners.
+With `AGFLOW_AUTO_MERGE=1`, after each merge one runner checks `main` as agflow merged it: in a fresh clone at that commit, with the dependencies prepared, as at a submission, and apart from the merges, which never wait for it. A failure creates one task at the top priority, "Fix main: the check fails after T-42", and tells people and the lead (when the task limits refuse it, agflow creates it once they allow). While `main` fails, an agent whose own check fails hears which task fixes `main`, and when the failure is not from its change it calls `declare_blocked`: agflow then parks its task, with a handoff note, no counted failure and no message to the lead, and starts it again once `main` passes, or after 45 minutes. The lead's situation report and the idle nudge name the parked tasks, which fill no slot for the nudge until `main` passes. Such an agent that stalls instead is parked the same way. A pass afterwards tells people and the lead, and cancels the fix task if nobody has started it. The Load page shows where the check of `main` passed, or since when it fails. Only runners of this release (runner protocol 4) that can prepare dependencies, as `agflow runner status` shows, check `main`: upgrade the hub first, then the runners.
 
 Protected paths are matched case-insensitively. The runner restores them before starts, resumes, preparation and take-over, strips unauthorized changes from WIP, and refuses a submission containing them:
 
@@ -274,6 +373,14 @@ Protected paths are matched case-insensitively. The runner restores them before 
 | Agent configuration | `.claude/**`, `.codex/**`, `.mcp.json`, `.agents/**`, `.agflow/**` (except untracked `.agflow/run/`), `.husky/**`, `.pre-commit-config.yaml`, `lefthook.yml`, `.envrc`, `.devcontainer/**`, `.vscode/**`, `.idea/**`, `.npmrc`, `.yarnrc*`, `bunfig.toml`, `.tool-versions` | None for runner agents; tasks owning these paths are for people/live chats. |
 | People only | `.github/workflows/**`, `.gitlab-ci.yml`, `.gitlab/**`, `.env*`, `*.pem`, `*.key`, `.gitmodules`, `.gitattributes` | A person created the task and its owned paths explicitly include them. |
 | Curators only | `AGENTS.md`, `CLAUDE.md` at any depth | A task of kind `curation`. |
+
+**Exclusive resources.** An owned path that starts with `@`, such as `@game` (the team's game token) or `@payments` (a
+service on a stand), names a thing outside git that one task at a time may use: `@` and a name of letters, digits, `.`,
+`_` or `-`. No protected-path rule reads it, and it earns no exemption. Two tasks that name the same one never run at
+once; names compare without case (`@Game` is `@game`), and a resource never overlaps a file path or glob. A task holds
+its resources only while it is claimed or working, or a person took it over or stopped it: once it submits, the next
+task that names them may start, while its files stay held until its work is in. A runner worker's task pack lists them
+under "Exclusive resources you hold", apart from its owned paths.
 
 **Greenfield files.** On a runner with the open profile, agents may change `.env*` files, `.gitattributes`, `.github/workflows/**`, `bunfig.toml`, `.npmrc`, `.tool-versions`, `.agflow/config.json`, `AGENTS.md` and `CLAUDE.md` in any task. The rest of `.agflow/` stays protected. A task whose owned paths include these files goes only to such a runner, instead of to live chats.
 
@@ -291,7 +398,7 @@ Protected paths are matched case-insensitively. The runner restores them before 
 | `AGFLOW_DB` | `data/agflow.db` | SQLite database file |
 | `AGFLOW_BACKUP_DIR` | `data/backups` | Hourly snapshots (24 hours), daily snapshots (newest 7) and start snapshots (newest 3), and the archive of each project a reset replaced (never pruned) |
 | `AGFLOW_WEB_DIST` | (unset) | Folder with the built web UI |
-| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, mark merged, unblock, message, project reset) and the allowed login they act as; `agflow start` reads it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
+| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, timeline, mark merged, unblock, message, project reset, secrets, agent levels) and the allowed login they act as; `agflow start` and `agflow secret` read it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
 | `AGFLOW_DEPENDENCIES_NEED_MERGE` | `0` | `1`: a dependency is done only once it is merged, not when it is accepted, so dependents start from a main branch that holds it |
 | `AGFLOW_AGENT_FETCH` | `0` | `1`: the hub downloads public web pages for Claude runner agents, for the lead and for the tasks the lead grants internet access; an agent that reads hostile text can then leak what its sandbox lets it read through the addresses it asks for. See [docs/deploy-hub.md](docs/deploy-hub.md#unattended-operation) |
 | `AGFLOW_LEAD_APPROVALS` | `0` | `1`: the agent holding the lead seat may answer the approval requests of other agents' Codex attempts: decline any of them with a reason, and approve them on a runner whose device policy does not reserve approvals to its owner, so a command the lead approves runs outside the sandbox on its owner's laptop without a person looking at it. |
@@ -312,14 +419,14 @@ Protected paths are matched case-insensitively. The runner restores them before 
 | `AGFLOW_RECOVERY_SECONDS` | `120` | Reconnect/replay window after hub downtime |
 | `AGFLOW_APPROVAL_MINUTES` | `15` | Time to answer an approval |
 | `AGFLOW_LEAD_REVIEW_MINUTES` | `45` | Least time between ordinary periodic review messages to the lead. Needs attention is reviewed first every `min(this setting, 15)` minutes, including when no task is running, in rotating batches of ten. One ordinary review names the work submitted to the lead for longer than this and the work in an attempt for more than 30 minutes, with the minutes and attempts of each; none goes out while no task waits that long |
-| `AGFLOW_IDLE_NUDGE_SECONDS` | `60` | How long the dispatchable ready tasks (a task parked for a failing `main` counts as one) must be fewer than the worker slots, busy or free, before the runner lead is told to plan more; see [docs/deploy-hub.md](docs/deploy-hub.md#unattended-operation) |
+| `AGFLOW_IDLE_NUDGE_SECONDS` | `60` | How long the dispatchable ready tasks (at full load, those a runner could take as its slots free; a task parked for a failing `main` counts as none) must be fewer than the worker slots, busy or free, before the runner lead is told to plan more; see [docs/deploy-hub.md](docs/deploy-hub.md#unattended-operation) |
 | `AGFLOW_IDLE_NUDGE_MINUTES` | `5` | Least time between two of those messages to the lead; `0` turns them off |
 | `AGFLOW_LIVE_LEAD_GRACE_MINUTES` | `120` | Live lead absence grace |
 | `AGFLOW_QUOTA_WAIT_MINUTES` | `45` | Maximum quota wait before a worker is replaced on another account; a lead is replaced at once |
 | `AGFLOW_QUOTA_UNKNOWN_MINUTES` | `30` | Wait when the quota reset time is unknown |
 | `AGFLOW_ACTIVE_BUDGET_MINUTES` | `240` | Active-time budget per attempt |
 | `AGFLOW_SUBMIT_TIMEOUT_MINUTES` | `15` | Runner submission timeout |
-| `AGFLOW_MAX_WORKERS` | `4` | Project worker limit |
+| `AGFLOW_MAX_WORKERS` | `4` | Project worker limit: the scheduler fills every worker slot up to it, unless people set a lower worker target on the Load page |
 | `AGFLOW_MAX_ATTEMPTS` | `3` | Attempt limit for the retry ladder |
 | `AGFLOW_LEAD_ROTATE_WAKEUPS` | `20` | Wake-ups before rotating a runner lead |
 | `AGFLOW_MAX_PLAN_CHANGES_PER_HOUR` | `60` | Churn guard: pause dispatch above this rate |
@@ -331,7 +438,7 @@ For a hackathon run unattended, [Hackathon settings](docs/deploy-hub.md#hackatho
 
 Behind a proxy, set `AGFLOW_PUBLIC_URL` to the address people open in the browser, with `https://` if the proxy terminates TLS. A signed-in browser can change things only from the hub's own pages, which the hub recognises by this address or by the request's Host header.
 
-Durations use the units in their variable names. Production minimums are tick 5 seconds, recovery 30 seconds, and runner lease, stall, approval and submit timeout 5 minutes each. Runner profiles/models and local settings live in `runner.json`; M2 shows profiles in the UI but does not edit them there. Codex agents, workers and leads, reason at effort medium (gpt-6.1-sol's own default is low), and on a strong task at high; Claude agents keep the CLI's default effort, and use xhigh on a strong task.
+Durations use the units in their variable names. Production minimums are tick 5 seconds, recovery 30 seconds, and runner lease, stall, approval and submit timeout 5 minutes each. Runner profiles/models and local settings live in `runner.json`; M2 shows profiles in the UI but does not edit them there. Codex agents, workers and leads, reason at effort medium (gpt-6.1-sol's own default is low), and on a strong task at high; Claude agents keep the CLI's default effort, and use xhigh on a strong task. A task's or the project's effort wins over these ([Secrets, models and effort](#secrets-models-and-effort)).
 
 ### GitHub sign-in
 

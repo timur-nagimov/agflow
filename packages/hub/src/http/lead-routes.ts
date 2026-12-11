@@ -1,5 +1,6 @@
 // The lead's routes (design 6.16): POST /api/staffing is request_agents, for the seat holder, live or on a runner,
-// and for people in the web UI. The seat holder writes its lead handoff, and it and people read the lead notes.
+// who may only raise the worker target, and for people in the web UI, who set any. The seat holder writes its lead
+// handoff, and it and people read the lead notes.
 import { LeadHandoffInputSchema, StaffingInputSchema, TaskIdSchema } from '@agflow/core';
 import { z } from 'zod';
 import { getSubmissionFetch, requestSubmissionFetch } from '../fetch-submission';
@@ -24,9 +25,10 @@ export function mountLeadRoutes(app: App, ctx: HubContext): void {
     return c.json({ request: getSubmissionFetch(ctx, lead.agent, c.req.param('id')) });
   });
 
+  // The lead may only raise the target or clear it; people set any (requestAgents).
   app.post('/api/staffing', async (c) => {
-    const { body } = await leadBody(c, ctx, StaffingInputSchema);
-    return c.json(requestAgents(ctx, { count: body.count, vendor: body.vendor }));
+    const { lead, body } = await leadBody(c, ctx, StaffingInputSchema);
+    return c.json(requestAgents(ctx, { count: body.count, vendor: body.vendor, by: lead.agent ? 'lead' : 'person' }));
   });
 
   // A lead handoff is the seat holder's own note for its successor; people write to the lead as messages.

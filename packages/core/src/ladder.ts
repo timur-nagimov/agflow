@@ -249,7 +249,8 @@ export interface LadderInput {
   maxAttempts: number;
   /**
    * For a rejection: whether its author can take the work back, which the hub decides (the author's attempt is
-   * holding and resumable, on an online runner with its vendor usable there, full or not, and no path overlaps),
+   * holding and resumable, on an online runner with its vendor usable there, full or not, and no "@" resource it
+   * names held by another task),
    * and the attempt's review rounds so far.
    */
   rejection?: { authorCanResume: boolean; reviewRounds: number };

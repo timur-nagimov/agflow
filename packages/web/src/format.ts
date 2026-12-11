@@ -9,6 +9,7 @@ import {
   type MessageView,
   type NewTaskInput,
   type Task,
+  type Effort,
   type TaskKind,
   type TaskNote,
   type TaskStatus,
@@ -595,6 +596,8 @@ const M2_SENTENCES: Record<HubEventType, Sentence> = {
     `The hub was down for ${duration(typeof d.gapMs === 'number' ? d.gapMs : 0)}; it recovers before it starts new work`,
   'system.recovery_ended': () => 'The hub finished recovering',
   'system.restored': (d) => `The hub was restored from a backup (epoch ${String(d.epoch)})`,
+  'project.timeline_set': (_d, by) => `${by} updated the project timeline`,
+  'project.stage_started': (d) => `Stage started: ${text(d.name)}`,
   'project.deadline_reached': () => 'The deadline passed, so agflow paused the project',
 };
 
@@ -607,6 +610,8 @@ export function describeEvent(event: HubEvent): string {
   const d = event.data;
   if (isM2Type(event.type)) return M2_SENTENCES[event.type](d, by, on, event);
   switch (event.type) {
+    case 'lead.rules_nudged':
+      return `Asked the lead to compact ${String(d.count)} standing rules (${String(d.characters)} characters; ${String(d.shown)} shown in its brief)`;
     case 'task.created':
       return `${by} created ${on} “${text(d.title)}”`;
     case 'task.updated':
@@ -657,13 +662,21 @@ export function describeEvent(event: HubEvent): string {
     case 'message.acknowledged':
       return `${by} acknowledged ${count(d.ids, 'message')}`;
     case 'rule.removed':
-      return `${by} removed standing rule #${String(d.id)}`;
+      return `${by} retired standing rule #${String(d.id)}${d.reason ? `: ${text(d.reason)}` : ''}`;
     case 'project.paused':
       return `${by} paused the project`;
     case 'project.resumed':
       return `${by} resumed the project`;
     case 'project.reset':
       return `${by} started the project ${text(d.name)} in place of ${text(d.previous)}`;
+    case 'project.secret_set':
+      return `${by} set the secret ${text(d.name)}${d.file ? ' (a file)' : ''}`;
+    case 'project.secret_removed':
+      return `${by} removed the secret ${text(d.name)}`;
+    case 'project.agent_levels_set':
+      return `${by} changed the agents' models and efforts`;
+    case 'project.format_set':
+      return `${by} set the project's format to ${text(d.format)}`;
     case 'agent.session_started':
       return `${by} connected ${on}, a ${text(d.vendor)} ${text(d.role)}${d.label ? ` (${text(d.label)})` : ''}`;
     case 'agent.lead_changed':
@@ -720,6 +733,7 @@ export function eventTone(type: string, data: Record<string, unknown> = {}): Ton
     case 'task.handoff_written':
     case 'task.claim_transferred':
     case 'task.returned':
+    case 'project.stage_started':
     case 'runner.online':
     case 'attempt.started':
     case 'attempt.running':
@@ -789,6 +803,14 @@ export function concernsTask(event: Pick<HubEvent, 'subject' | 'data'>, taskId: 
 /** An event about an attempt: its data names it, or it is a lead attempt's event, whose subject is the attempt. */
 export function concernsAttempt(event: Pick<HubEvent, 'subject' | 'data'>, attemptId: string): boolean {
   return event.data.attemptId === attemptId || event.subject === attemptId;
+}
+
+/**
+ * An event that may change the project's format: a change, or a project reset, which starts a project of format product
+ * unless it records another.
+ */
+export function formatChanged(event: Pick<HubEvent, 'type'>): boolean {
+  return event.type === 'project.format_set' || event.type === 'project.reset';
 }
 
 /** Merges live and loaded events without duplicates, newest first. */
@@ -905,7 +927,7 @@ export function clipText(value: string, max: number): string {
 // The new-task form
 // ---------------------------------------------------------------------------
 
-export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation'];
+export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation', 'ops'];
 export const PRIORITIES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface TaskDraft {
@@ -917,6 +939,9 @@ export interface TaskDraft {
   priority: number;
   ownedPaths: string;
   dependsOn: string;
+  /** Empty: the project's default. */
+  model: string;
+  effort: Effort | null;
 }
 
 export const EMPTY_DRAFT: TaskDraft = {
@@ -928,6 +953,8 @@ export const EMPTY_DRAFT: TaskDraft = {
   priority: 5,
   ownedPaths: '',
   dependsOn: '',
+  model: '',
+  effort: null,
 };
 
 /** Non-empty lines, without list bullets. */
@@ -955,5 +982,7 @@ export function draftToTask(draft: TaskDraft): NewTaskInput {
       .split(/[\s,]+/)
       .map((id) => id.trim().toUpperCase())
       .filter(Boolean),
+    ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
+    ...(draft.effort ? { effort: draft.effort } : {}),
   };
 }

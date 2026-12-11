@@ -177,22 +177,90 @@ describe('dispatch', () => {
     expect(statusOf(ctx, second as string)).toBe('claimed');
   });
 
-  test('a task whose paths overlap one started in the same tick waits for the next', () => {
+  test('tasks without an overlap start first; overlapping ones then fill the free slots', () => {
     const { ctx } = schedulerContext();
     const runnerId = addRunner(ctx);
-    const [first, second] = tasks(
+    const [dir, file, other] = tasks(
       ctx,
       { title: 'Dir', priority: 1, ownedPaths: ['src/a'] },
       { title: 'File', priority: 2, ownedPaths: ['src/a/b.ts'] },
+      { title: 'Other', priority: 3, ownedPaths: ['src/c/**'] },
     );
-    // The runner has two slots, and neither task held its paths when the tick began.
-    expect(tick(ctx)).toEqual([[first, runnerId, 'claude']]);
-    expect(statusOf(ctx, second as string)).toBe('ready');
-    const reason = () => withWaitReason(ctx, getTask(ctx, second as string)).waitReason;
-    expect(reason()).toBe(`its owned paths overlap those of ${first}, which just started`);
-    // Now the first holds them, so the next tick does not start the second either.
+    // Two worker slots: the file, which overlaps the dir started in this tick, goes after the other task.
+    tx(ctx, () => setWorkerTarget(ctx, 2));
+    expect(tick(ctx)).toEqual([
+      [dir, runnerId, 'claude'],
+      [other, runnerId, 'claude'],
+    ]);
+    const reason = () => withWaitReason(ctx, getTask(ctx, file as string)).waitReason;
+    expect(reason()).toBe(
+      `its owned paths overlap those of ${dir}: it starts once no task without an overlap is waiting`,
+    );
+    // The dir now holds its paths, which no longer keeps the file out: with the cap back, it waits only for a runner.
+    tx(ctx, () => setWorkerTarget(ctx, ctx.config.maxWorkers));
     expect(tick(ctx)).toEqual([]);
-    expect(reason()).toBe(`its owned paths overlap those of ${first}`);
+    expect(reason()).toBe(`no runner can take it: ${runnerId} full`);
+    const second = addRunner(ctx);
+    expect(tick(ctx)).toEqual([[file, second, 'claude']]);
+  });
+
+  test('tasks that name the same @ resource never run together, in one tick or in flight', () => {
+    const { ctx } = schedulerContext();
+    const runnerId = addRunner(ctx);
+    addRunner(ctx);
+    const [bot, tuning, docs] = tasks(
+      ctx,
+      { title: 'Bot', priority: 1, ownedPaths: ['@game-server', 'bot/**'] },
+      { title: 'Tuning', priority: 2, ownedPaths: ['tuning/**', '@game-server'] },
+      { title: 'Docs', priority: 3, ownedPaths: ['docs/**', '@other'] },
+    );
+    expect(tick(ctx)).toEqual([
+      [bot, runnerId, 'claude'],
+      [docs, 'R-2', 'claude'],
+    ]);
+    const reason = () => withWaitReason(ctx, getTask(ctx, tuning as string)).waitReason;
+    expect(reason()).toBe(`it waits for the resource @game-server, held by ${bot}`);
+    // In flight, the bot still holds the resource, though slots are free.
+    expect(tick(ctx)).toEqual([]);
+    expect(reason()).toBe(`it waits for the resource @game-server, held by ${bot}`);
+  });
+
+  test('a task put off for its files keeps the @ resource it names from lower-priority tasks', () => {
+    const { ctx } = schedulerContext();
+    addRunner(ctx);
+    addRunner(ctx);
+    const [bot] = tasks(ctx, { title: 'Bot', priority: 5, ownedPaths: ['bot/**'] });
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([bot]);
+    const [strategy, tools] = tasks(
+      ctx,
+      { title: 'Strategy', priority: 0, ownedPaths: ['bot/strategy.ts', '@game-server'] },
+      { title: 'Tools', priority: 9, ownedPaths: ['tools/**', '@game-server'] },
+    );
+    // One slot left. The strategy overlaps the bot's files, and the tools, which name its resource, go after it.
+    tx(ctx, () => setWorkerTarget(ctx, 2));
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([strategy]);
+    const reason = (id: string) => withWaitReason(ctx, getTask(ctx, id)).waitReason;
+    expect(reason(tools as string)).toBe(`it waits for the resource @game-server, held by ${strategy}`);
+  });
+
+  test('overlapping tasks that name the same @ resource never start together in the second pass', () => {
+    const { ctx } = schedulerContext();
+    addRunner(ctx);
+    addRunner(ctx);
+    const [app] = tasks(ctx, { title: 'App', priority: 1, ownedPaths: ['src/**'] });
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([app]);
+    const [x, y, tools] = tasks(
+      ctx,
+      { title: 'X', priority: 1, ownedPaths: ['src/x.ts', '@db'] },
+      { title: 'Y', priority: 2, ownedPaths: ['src/y.ts', '@db'] },
+      { title: 'Tools', priority: 9, ownedPaths: ['tools/**', '@db'] },
+    );
+    // Three slots are free, and only the first of the three that name @db starts.
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([x]);
+    const reason = (id: string) => withWaitReason(ctx, getTask(ctx, id)).waitReason;
+    expect(reason(x as string)).toBeNull();
+    expect(reason(y as string)).toBe(`it waits for the resource @db, held by ${x}`);
+    expect(reason(tools as string)).toBe(`it waits for the resource @db, held by ${x}`);
   });
 
   test("request_agents' vendor steers placement until vendorPrefMs has passed", () => {
@@ -233,9 +301,9 @@ describe('dispatch', () => {
     tx(ctx, () => setWorkerTarget(ctx, 0));
     expect(tick(ctx)).toEqual([]);
     expect(getProject(ctx).paused).toBe(false);
-    // Above maxWorkers it is clamped; the runner's two slots hold A and B.
-    tx(ctx, () => setWorkerTarget(ctx, 10));
-    expect(getStaffing(ctx).workerTarget).toBe(ctx.config.maxWorkers);
+    // At maxWorkers or above it is cleared, so the cap holds; the runner's two slots hold A and B.
+    expect(tx(ctx, () => setWorkerTarget(ctx, 10))).toBe(ctx.config.maxWorkers);
+    expect(getStaffing(ctx).workerTarget).toBeNull();
     expect(tick(ctx)).toEqual([[b, runnerId, 'claude']]);
     expect(statusOf(ctx, c as string)).toBe('ready');
   });
@@ -381,7 +449,7 @@ describe('POST /api/staffing', () => {
     const staff = (body: unknown) => hub.call('POST', '/api/staffing', { user: 'alice', via: 'web', body });
     const many = await staff({ count: 10, reason: 'lots of ready work' });
     expect([many.status, many.json]).toEqual([200, { running: 1, target: hub.ctx.config.maxWorkers }]);
-    expect(getStaffing(hub.ctx)).toEqual({ workerTarget: hub.ctx.config.maxWorkers, vendorPref: null });
+    expect(getStaffing(hub.ctx)).toEqual({ workerTarget: null, vendorPref: null });
 
     const codex = await staff({ count: 2, vendor: 'codex', reason: 'Claude is busy' });
     expect(codex.json).toEqual({ running: 1, target: 2 });
@@ -397,7 +465,8 @@ describe('POST /api/staffing', () => {
     const hub = createTestHub();
     const lead = await hub.liveAgent('alice', 'session-lead', 'lead');
     const worker = await hub.liveAgent('bob', 'session-worker');
-    const body = { count: 3, reason: 'two more' };
+    setWorkerTarget(hub.ctx, 2);
+    const body = { count: 3, reason: 'one more' };
     expect((await hub.call('POST', '/api/staffing', { user: 'alice', agent: lead, body })).json).toEqual({
       running: 0,
       target: 3,
@@ -405,6 +474,32 @@ describe('POST /api/staffing', () => {
     expect((await hub.call('POST', '/api/staffing', { user: 'bob', agent: worker, body })).status).toBe(403);
     expect((await hub.call('POST', '/api/staffing', { user: 'alice', body })).status).toBe(403);
     expect(getStaffing(hub.ctx).workerTarget).toBe(3);
+  });
+
+  test('the lead may raise the target or clear it, never lower it; people still lower it', async () => {
+    const hub = createTestHub();
+    const lead = await hub.liveAgent('alice', 'session-lead', 'lead');
+    const asLead = (body: unknown) => hub.call('POST', '/api/staffing', { user: 'alice', agent: lead, body });
+    const asPerson = (body: unknown) => hub.call('POST', '/api/staffing', { user: 'alice', via: 'web', body });
+    const { maxWorkers } = hub.ctx.config;
+    // Without a target the cap holds, so any lower count from the lead is refused, and nothing changes.
+    const lower = await asLead({ count: 1, vendor: 'codex', reason: 'fewer' });
+    expect(lower.status).toBe(409);
+    expect(JSON.stringify(lower.json)).toContain(
+      `the worker target stays at ${maxWorkers}: agflow keeps every slot busy; only people lower it`,
+    );
+    expect(getStaffing(hub.ctx)).toEqual({ workerTarget: null, vendorPref: null });
+    // A person lowers it; the lead cannot go lower still, but may raise it and clear it.
+    expect((await asPerson({ count: 1, reason: 'night' })).json).toEqual({ running: 0, target: 1 });
+    expect((await asLead({ count: 0, reason: 'none' })).status).toBe(409);
+    expect((await asLead({ count: 1, vendor: 'codex', reason: 'same' })).json).toEqual({ running: 0, target: 1 });
+    expect(getStaffing(hub.ctx).vendorPref?.vendor).toBe('codex');
+    expect((await asLead({ count: 2, reason: 'more' })).json).toEqual({ running: 0, target: 2 });
+    expect((await asLead({ count: maxWorkers + 5, reason: 'every slot' })).json).toEqual({
+      running: 0,
+      target: maxWorkers,
+    });
+    expect(getStaffing(hub.ctx).workerTarget).toBeNull();
   });
 });
 

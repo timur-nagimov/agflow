@@ -36,6 +36,7 @@ import {
 import {
   CommitShaSchema,
   HandoffInputSchema,
+  ProjectFormatSchema,
   ReasonInputSchema,
   RoleSchema,
   SendMessageInputSchema,
@@ -473,10 +474,33 @@ export const DeadlineInputSchema = z.strictObject({
     .nullable(),
 });
 
+/** PUT /api/project/format: the project's hackathon format, which the lead's guide and the demo check follow. */
+export const ProjectFormatInputSchema = z.strictObject({ format: ProjectFormatSchema });
+
+/** The project's schedule, set by people or the operator; every input time carries its zone. */
+export const TimelineInputSchema = z.strictObject({
+  startsAt: DeadlineInputSchema.shape.deadline,
+  deadline: DeadlineInputSchema.shape.deadline,
+  stages: z.array(z.strictObject({
+    at: DeadlineInputSchema.shape.deadline.unwrap(),
+    name: z.string().min(1).max(60).regex(/^[^\r\n\u2028\u2029]+$/, 'expected a one-line stage name'),
+    note: z.string().max(1000).nullable().optional(),
+  })).max(12),
+});
+export type TimelineInput = z.infer<typeof TimelineInputSchema>;
+
+/** The current timeline; times are epoch ms, stages are in time order, and absent notes are null. */
+export const TimelineSchema = z.strictObject({
+  startsAt: z.number().int().nullable(),
+  deadlineAt: z.number().int().nullable(),
+  stages: z.array(z.strictObject({ at: z.number().int(), name: z.string(), note: z.string().nullable() })),
+});
+export type Timeline = z.infer<typeof TimelineSchema>;
+
 /**
  * POST /api/operator/project/reset (agflow start): the project that takes the place of the hub's current one. The
  * deadline follows DeadlineInputSchema, or is null for none. The goal becomes goal v1, and each rule a standing rule
- * for everyone, in order.
+ * for everyone, in order. The format is product unless given.
  */
 export const ProjectResetInputSchema = z.strictObject({
   name: z.string().min(1).max(200).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u, 'expected one line'),
@@ -484,6 +508,7 @@ export const ProjectResetInputSchema = z.strictObject({
   deadline: DeadlineInputSchema.shape.deadline,
   goal: UpdateGoalInputSchema.shape.text,
   rules: z.array(SendMessageInputSchema.shape.body).max(20),
+  format: ProjectFormatSchema.optional(),
 });
 
 /** What POST /api/operator/project/reset answers. */
@@ -621,7 +646,7 @@ const OF_APPROVAL = ['approvalId', ...OF_ATTEMPT, 'summary'] as const;
 const OF_SUBMISSION = ['submissionId', ...OF_ATTEMPT] as const;
 
 /**
- * Every event type M2 adds, and project.deadline_reached after it: its group, what its subject names and the keys of
+ * Every event type M2 adds, then the deadline and timeline events: its group, what its subject names and the keys of
  * its data. The hub fills every key it lists, and pages describe the events from these keys only.
  */
 export const HUB_EVENT_TYPES = {
@@ -702,6 +727,10 @@ export const HUB_EVENT_TYPES = {
   'system.restored': { category: 'hub', subject: null, data: ['epoch'] },
   // deadlineAt: the project's deadline that passed, at which the hub paused the project.
   'project.deadline_reached': { category: 'hub', subject: null, data: ['deadlineAt'] },
+  // startsAt and stages: the project's timeline as people or the operator set it (Timeline, without the deadline).
+  'project.timeline_set': { category: 'hub', subject: null, data: ['startsAt', 'stages'] },
+  // name and at: the stage that started, of which the hub told people and the lead.
+  'project.stage_started': { category: 'hub', subject: null, data: ['name', 'at'] },
 } as const satisfies Record<string, HubEventSpec>;
 
 export type HubEventType = keyof typeof HUB_EVENT_TYPES;

@@ -4,7 +4,7 @@
 // vendor accounts stay; the old project's work is archived and emptied.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Project, ProjectResetResult } from '@agflow/core';
+import type { Project, ProjectFormat, ProjectResetResult } from '@agflow/core';
 import { archiveDatabase } from './backup';
 import { type HubContext, afterCommit, tx } from './context';
 import { GOING_AWAY_CLOSE } from './gateway';
@@ -16,6 +16,7 @@ import { clearOwnerAway } from './quota';
 import { advanceIds } from './restore';
 import { forgetFailedStarts } from './runners';
 import { forgetSchedulerMemory } from './scheduler';
+import { clearSecrets } from './secrets';
 
 /** The project a reset sets up. */
 export interface ProjectReset {
@@ -27,6 +28,8 @@ export interface ProjectReset {
   goal: string;
   /** Standing rules for everyone, posted in order. */
   rules: readonly string[];
+  /** The project's format (project-format.ts); product when left out. */
+  format?: ProjectFormat | undefined;
 }
 
 /**
@@ -56,16 +59,17 @@ const PROJECT_TABLES = [
 /**
  * Resets the hub's project. First a copy of the whole database goes to the backup folder (archiveDatabase); then, in
  * one transaction:
- * - the project's tables are emptied, with the commands about its work and the agents of runner attempts; people's
- *   live agents hold no task any more;
+ * - the project's tables are emptied, with the commands about its work, the agents of runner attempts and the
+ *   project's secrets; people's live agents hold no task any more; the agent levels go with the events;
  * - the project takes the new name, repository and deadline, unpaused, with no worker target or vendor preference;
  *   the lead seat, the churn guard, the review clock and the restore mark are cleared;
  * - every owner-away mark is cleared, and every runner's failed starts (forgetFailedStarts); the vendor accounts'
  *   quotas and limits stay;
  * - the epoch rises and the id counters advance as after a restore (advanceIds), so no new attempt id, branch or ref
  *   collides with what runners' journals and the repository already hold;
- * - project.reset is recorded, and project.deadline_set when there is a deadline, as the deadline routes record it; the
- *   goal is set and the rules are posted, as the operator's goal and message routes do.
+ * - project.reset is recorded, and project.deadline_set when there is a deadline, as the deadline routes record it, and
+ *   project.format_set for a format other than product; the goal is set and the rules are posted, as the operator's
+ *   goal and message routes do.
  * Once it commits, what the scheduler keeps in memory (why tasks wait, the free slot samples, the idle nudge's clock)
  * starts afresh and every runner's link is closed. Each runner says hello again: the hub knows none of the attempts it
  * reports, so welcome.stop ends them, as after a restore, and the welcome names the new project, whose vault the
@@ -80,6 +84,7 @@ export function resetProject(ctx: HubContext, input: ProjectReset, actor: string
     // A runner's own commands are not the project's: its settings echoes and preflights stay.
     ctx.db.run("DELETE FROM runner_commands WHERE kind NOT IN ('update_settings', 'preflight')");
     ctx.db.run("DELETE FROM agents WHERE origin = 'runner'");
+    clearSecrets(ctx);
     ctx.db.run('UPDATE agents SET current_task = NULL');
     ctx.db
       .query(
@@ -112,6 +117,8 @@ export function resetProject(ctx: HubContext, input: ProjectReset, actor: string
     // The same event as the deadline routes (setDeadline), so the timeline and the lead's report show it.
     const { deadlineAt } = input;
     if (deadlineAt !== null) emit({ type: 'project.deadline_set', actor, data: { deadlineAt } });
+    // The events that held the old project's format are gone: product unless the reset names another.
+    if (input.format && input.format !== 'product') emit({ type: 'project.format_set', actor, data: { format: input.format } });
     const goal = updateGoal(ctx, { text: input.goal, baseVersion: 0 }, actor);
     for (const rule of input.rules) sendMessage(ctx, { from: actor, to: 'all', body: rule, standingRule: true });
     // The restore tool's floor (restore.ts), so a backup taken before the reset is restored at a higher epoch.

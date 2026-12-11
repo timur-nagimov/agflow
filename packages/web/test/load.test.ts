@@ -11,8 +11,12 @@ import {
   queueText,
   resetText,
   slotText,
+  WAIT_KIND_NAMES,
+  runnerLoadText,
   slotsText,
   stripNumbers,
+  targetCount,
+  waitGroupText,
   windowText,
   workersText,
 } from '../src/load';
@@ -54,6 +58,8 @@ function project(overrides: Partial<ProjectLoad> = {}): ProjectLoad {
     },
     deadline: { at: null, leftMs: null },
     main: null,
+    runners: [{ id: 'R-1', owner: 'alice', capacity: 2, busy: 1, state: 'ok' }],
+    waits: [],
     ...overrides,
   };
 }
@@ -86,7 +92,7 @@ describe('the Load page', () => {
 
   test("the project's workers, slots, queues and deadline", () => {
     expect(workersText({ running: 2, target: null, cap: 4 })).toBe('2 running of 4, the cap');
-    expect(workersText({ running: 1, target: 3, cap: 4 })).toBe("1 running of 3, the lead's target (the cap is 4)");
+    expect(workersText({ running: 1, target: 3, cap: 4 })).toBe('1 running of 3, the worker target (the cap is 4)');
     expect(slotsText({ capacity: 6, busy: 4, idle: 2 })).toBe('4 of 6 taken, 2 free');
     expect(queueText({ count: 2, oldestAgeMs: 12 * MINUTE })).toBe('2, the oldest for 12 min');
     expect(queueText({ count: 0, oldestAgeMs: null })).toBe('none');
@@ -111,9 +117,38 @@ describe('the Load page', () => {
   test('the strip shows workers running of the cap, the ready tasks and the free slots', () => {
     const load: HubLoad = { now: NOW, accounts: [account()], project: project() };
     expect(stripNumbers(load)).toEqual({ workers: '2/4', ready: 3, dispatchable: 1, idle: 2 });
-    // The lead's target does not change it: the Load page shows the target.
+    // The worker target does not change it: the Load page shows the target.
     const targeted = { ...load, project: project({ workers: { running: 1, target: 2, cap: 4 } }) };
     expect(stripNumbers(targeted).workers).toBe('1/4');
+  });
+
+  test('why slots idle: the waits by kind with example tasks, each runner, and the target form', () => {
+    expect(waitGroupText({ kind: 'overlap', count: 2, examples: ['T-1', 'T-4'] })).toBe('2: T-1, T-4');
+    expect(waitGroupText({ kind: 'dependencies', count: 12, examples: ['T-1', 'T-4', 'T-7'] })).toBe(
+      '12: T-1, T-4, T-7 and 9 more',
+    );
+    expect([WAIT_KIND_NAMES.resource, WAIT_KIND_NAMES.target]).toEqual(['A resource in use', 'The worker target or cap']);
+    expect(runnerLoadText({ id: 'R-1', owner: 'alice', capacity: 2, busy: 1, state: 'ok' })).toBe('1 of 2 taken, ready');
+    expect(runnerLoadText({ id: 'R-2', owner: 'bob', capacity: 3, busy: 0, state: 'offline' })).toBe(
+      '0 of 3 taken, offline',
+    );
+    expect([targetCount(' 3 '), targetCount('0'), targetCount(''), targetCount('-1'), targetCount('2.5')]).toEqual([
+      3,
+      0,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test('a person sets the worker target through POST /api/staffing', async () => {
+    const calls: [string, string | undefined][] = [];
+    const api = createApi(async (input, init) => {
+      calls.push([input, init?.body as string | undefined]);
+      return new Response(JSON.stringify({ running: 1, target: 2 }));
+    });
+    expect(await api.setWorkerTarget(2)).toEqual({ running: 1, target: 2 });
+    expect(calls).toEqual([['/api/staffing', JSON.stringify({ count: 2, reason: 'set on the Load page' })]]);
   });
 
   test('the page reads GET /api/load', async () => {

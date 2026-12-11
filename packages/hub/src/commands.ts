@@ -7,16 +7,19 @@ import {
   type HubMessage,
   type RunnerCommand,
   type RunnerCommandKind,
+  SPEC_LEVELS_PROTOCOL,
 } from '@agflow/core';
 import { getAttempt } from './attempt-store';
 import { mintAgentToken } from './auth';
 import { type HubContext, afterCommit, tx } from './context';
 import type { Emit } from './events';
 import { hubEpoch } from './hub-state';
+import { secretsForAgents, takesSecrets } from './secrets';
 
 /**
- * A command as stored: start_attempt and resume_attempt carry no agent token. toWireCommand mints a fresh one for
- * every send, so no token is ever written to runner_commands.
+ * A command as stored: start_attempt and resume_attempt carry no agent token and no secrets. toWireCommand mints a
+ * fresh token for every send, and adds the project's secrets for a runner that takes them, so neither is ever written
+ * to runner_commands.
  */
 export type StoredCommand =
   | { kind: 'start_attempt'; attempt: Omit<AttemptSpec, 'agentToken'> }
@@ -86,16 +89,18 @@ function toRow(row: StoredRow): CommandRow {
   };
 }
 
-/** Drops an agent token a caller may have put in, so none can reach the table. */
+/** Drops an agent token or secrets a caller may have put in, so none can reach the table. */
 function withoutToken(command: StoredCommand): StoredCommand {
   if (command.kind === 'start_attempt') {
     const attempt: Partial<AttemptSpec> = { ...command.attempt };
     delete attempt.agentToken;
+    delete attempt.secrets;
     return { kind: command.kind, attempt: attempt as Omit<AttemptSpec, 'agentToken'> };
   }
   if (command.kind === 'resume_attempt') {
     const resume: Partial<Extract<RunnerCommand, { kind: 'resume_attempt' }>> = { ...command };
     delete resume.agentToken;
+    delete resume.secrets;
     return resume as StoredCommand;
   }
   return command;
@@ -163,19 +168,27 @@ export function pendingCommands(ctx: HubContext, runnerId: string, protocol: num
 }
 
 /**
- * The command message for one send. A start or resume gets a freshly minted token for its attempt and fence; the
- * tokens of earlier sends stay valid until the attempt ends or gets a new fence.
+ * The command message for one send to a runner of the protocol. A start or resume gets a freshly minted token for its
+ * attempt and fence; the tokens of earlier sends stay valid until the attempt ends or gets a new fence. To a runner of
+ * protocol 6 or later it also carries the project's secrets as they are now, when there are any and the attempt takes
+ * them (takesSecrets).
  */
-export function toWireCommand(ctx: HubContext, row: CommandRow): Extract<HubMessage, { t: 'command' }> {
+export function toWireCommand(
+  ctx: HubContext,
+  row: CommandRow,
+  protocol: number = SPEC_LEVELS_PROTOCOL,
+): Extract<HubMessage, { t: 'command' }> {
   const stored = row.command;
   let command: RunnerCommand;
   if (stored.kind === 'start_attempt' || stored.kind === 'resume_attempt') {
     const attempt = getAttempt(ctx, row.attemptId as string);
     const agentToken = mintAgentToken(ctx, { id: attempt.id, agentId: attempt.agentId, fence: row.fence as Fence });
+    const secrets = protocol >= SPEC_LEVELS_PROTOCOL && takesSecrets(ctx, attempt) ? secretsForAgents(ctx) : [];
+    const extra = secrets.length > 0 ? { agentToken, secrets } : { agentToken };
     command =
       stored.kind === 'start_attempt'
-        ? { kind: 'start_attempt', attempt: { ...stored.attempt, agentToken } }
-        : { ...stored, agentToken };
+        ? { kind: 'start_attempt', attempt: { ...stored.attempt, ...extra } }
+        : { ...stored, ...extra };
   } else {
     command = stored;
   }

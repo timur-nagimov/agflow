@@ -3,7 +3,7 @@
 // (AttemptSpec.restore.paths, X-16), and liveChatOnly, the rule that keeps a task for live chats, which the scheduler
 // and the board share (X-24). Paths are classified here, in code, and never with git pathspecs. The module is pure and
 // imports no zod, so the web UI can use it (X-48).
-import { patternPrefix } from './paths';
+import { isExclusiveResource, patternPrefix } from './paths';
 import type { ProfileSummary, Task } from './types';
 
 export type ProtectedClass = 'agent_config' | 'people_only' | 'curators_only';
@@ -163,6 +163,11 @@ function createdByPerson(task: TaskScope): boolean {
   return /^user:./.test(task.createdBy);
 }
 
+/** The task's owned paths that are files, without its exclusive resources (@game), which no protected rule reads. */
+function ownedFiles(task: TaskScope): string[] {
+  return task.ownedPaths.filter((owned) => !isExclusiveResource(owned));
+}
+
 /** For a pattern that takes in a whole directory ("src/**", or "**" for the whole repository), that directory. */
 function wholeDirectory(owned: string): string | null {
   const segments = segmentsOf(owned);
@@ -196,7 +201,7 @@ function includes(owned: string, pattern: string): boolean {
 function exempt(task: TaskScope | null, name: ProtectedClass, pattern: string, profile: Profile): boolean {
   if (profile === 'open' && GREENFIELD_PATTERNS.includes(pattern)) return true;
   if (task === null) return false;
-  if (name === 'people_only') return createdByPerson(task) && task.ownedPaths.some((owned) => includes(owned, pattern));
+  if (name === 'people_only') return createdByPerson(task) && ownedFiles(task).some((owned) => includes(owned, pattern));
   return name === 'curators_only' && task.kind === 'curation';
 }
 
@@ -229,7 +234,7 @@ export function runnerForbiddenPaths(
   task: TaskScope,
   profile: Profile = 'standard',
 ): { path: string; class: ProtectedClass }[] {
-  return task.ownedPaths.flatMap((path) => {
+  return ownedFiles(task).flatMap((path) => {
     const found = strictestClass(task, (pattern) => includes(path, pattern), profile);
     return found === undefined ? [] : [{ path, class: found }];
   });

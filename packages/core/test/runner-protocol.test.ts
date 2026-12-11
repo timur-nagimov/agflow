@@ -21,6 +21,7 @@ import {
   MergeTaskResultSchema,
   NO_TESTS_LINE,
   PROTOCOL_VERSION,
+  SPEC_LEVELS_PROTOCOL,
   type Parsed,
   ProfileSummarySchema,
   RUNNER_COMMAND_KINDS,
@@ -570,7 +571,7 @@ describe('commands', () => {
     for (const kind of RUNNER_COMMAND_KINDS) {
       expect([kind, COMMAND_MIN_PROTOCOL[kind]]).toEqual([kind, newer[kind] ?? 1]);
     }
-    expect(PROTOCOL_VERSION).toBe(5);
+    expect(PROTOCOL_VERSION).toBe(6);
   });
 
   test('check_main names a full sha, and its result is that sha with its check', () => {
@@ -622,6 +623,28 @@ describe('commands', () => {
     for (const tier of ['high', 'Strong', '', null, 1]) {
       expect([tier, AttemptSpecSchema.safeParse({ ...spec, tier }).success]).toEqual([tier, false]);
     }
+  });
+
+  test('protocol 6: a start may carry an effort and secrets, a resume secrets; names and efforts are checked', () => {
+    expect(PROTOCOL_VERSION).toBe(6);
+    expect(SPEC_LEVELS_PROTOCOL).toBe(6);
+    const secrets = [
+      { name: 'DATS_TOKEN', value: 'v', file: false },
+      { name: 'KUBECONFIG', value: 'apiVersion: v1\n', file: true },
+    ];
+    for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+      expect(AttemptSpecSchema.parse({ ...spec, effort, secrets })).toMatchObject({ effort, secrets });
+    }
+    expect('effort' in AttemptSpecSchema.parse(spec) || 'secrets' in AttemptSpecSchema.parse(spec)).toBe(false);
+    expect(RunnerCommandSchema.safeParse({ ...commands.resume_attempt, secrets }).success).toBe(true);
+    for (const effort of ['ultra', 'High', '', null, 3]) {
+      expect([effort, AttemptSpecSchema.safeParse({ ...spec, effort }).success]).toEqual([effort, false]);
+    }
+    for (const name of ['dats_token', '1TOKEN', 'AGFLOW_TOKEN', 'CLAUDE_X', 'CODEX_HOME', 'PATH', 'HOME', 'GIT_DIR', `A${'B'.repeat(64)}`]) {
+      const bad = [{ name, value: 'v', file: false }];
+      expect([name, AttemptSpecSchema.safeParse({ ...spec, secrets: bad }).success]).toEqual([name, false]);
+    }
+    expect(AttemptSpecSchema.safeParse({ ...spec, secrets: [{ name: 'X', value: 'v' }] }).success).toBe(false);
   });
 
   test('start_attempt and resume_attempt carry an agent token', () => {

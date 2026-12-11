@@ -1,7 +1,7 @@
 // Attempt records and the process registry (design 6.3, 7.4). A record outlives the attempt's process, so a restart
 // can report it in hello and finish its work; the registry lists every process group the runner recorded for it, so
-// a restart can kill what a crash left behind. The spec is kept without its agent token (design 7.2): after a
-// restart, the hub's resent command or resume carries a new one.
+// a restart can kill what a crash left behind. The spec is kept without its agent token (design 7.2) and without the
+// project's secrets: after a restart, the hub's resent command or resume carries them again.
 import type { AttemptSpec, Fence } from '@agflow/core';
 import type { RunnerDb } from './db';
 
@@ -106,9 +106,9 @@ function recordOf(row: AttemptRow): AttemptRecord {
   };
 }
 
-// A caller may hand over the full spec; the token is dropped here, whatever the static type says.
+// A caller may hand over the full spec; the token and the secrets are dropped here, whatever the static type says.
 function withoutToken(spec: StoredAttemptSpec & { agentToken?: string }): StoredAttemptSpec {
-  const { agentToken: _token, ...rest } = spec;
+  const { agentToken: _token, secrets: _secrets, ...rest } = spec;
   return rest;
 }
 

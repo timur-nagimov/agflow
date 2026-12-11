@@ -64,13 +64,13 @@ describe('shared tools', () => {
     const [parser, docs, api] = ['T-1', 'T-2', 'T-3'].map((id) => getTask(hub.ctx, id));
     // As GET /api/tasks gives them (the hub's withWaitReason).
     const tasks = [
-      { ...parser, waitReason: 'its owned paths overlap those of T-9, which just started' },
+      { ...parser, waitReason: 'its owned paths overlap those of T-9: it starts once no task without an overlap is waiting' },
       { ...docs, status: 'merging', waitReason: `merge failed 2 times: ${'x'.repeat(300)}\nhint: fetch first` },
       { ...api, waitReason: null },
     ];
     const client = { tasks: async () => ({ tasks }) } as unknown as HubClient;
     expect((await call('list_tasks', {}, contextFor(client))).split('\n')).toEqual([
-      'T-1 [ready] p5 Parser · its owned paths overlap those of T-9, which just started',
+      'T-1 [ready] p5 Parser · its owned paths overlap those of T-9: it starts once no task without an overlap is waiting',
       `T-2 [merging] p5 Docs · merge failed 2 times: ${'x'.repeat(177)}…`,
       'T-3 [ready] p5 Api',
     ]);

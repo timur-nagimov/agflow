@@ -1,13 +1,20 @@
-import type { PlacementRefusal } from './scheduling';
+import type { PlacementRefusal, WaitGroup } from './scheduling';
 
 export type Vendor = 'claude' | 'codex';
 export type AgentRole = 'lead' | 'worker';
 export type AgentOrigin = 'live' | 'runner';
 export type AgentStatus = 'active' | 'idle' | 'gone';
 
-export type TaskKind = 'code' | 'research' | 'review' | 'curation';
+export type TaskKind = 'code' | 'research' | 'review' | 'curation' | 'ops';
+/** The project's hackathon format (ProjectFormatSchema). */
+export type ProjectFormat = 'product' | 'game' | 'ops';
 /** How hard a task is to think through: a strong task runs on the runner's lead model, with more reasoning. */
 export type TaskTier = 'standard' | 'strong';
+/**
+ * agflow's reasoning effort scale. The runner maps it onto each vendor's: Claude's effort option as it is, Codex's
+ * model_reasoning_effort with max as xhigh.
+ */
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type TaskStatus =
   | 'draft'
   | 'ready'
@@ -76,6 +83,13 @@ export interface TaskContract {
   vendorHint?: Vendor | null;
   /** Absent: standard. A strong task's attempts run on the runner's lead model, with a higher reasoning effort. */
   tier?: TaskTier;
+  /**
+   * The model its attempts run, which binds the task to that model's vendor (modelVendor); absent or null: the
+   * project's or the runner's.
+   */
+  model?: string | null;
+  /** The reasoning effort its attempts run with; absent or null: the project's default, or the tier's. */
+  effort?: Effort | null;
 }
 
 export interface Submission {
@@ -173,6 +187,25 @@ export interface Project {
   runnerLeads: boolean;
   /** When the project must be done, in epoch ms, which the lead plans against; null for no deadline. */
   deadlineAt: number | null;
+}
+
+/**
+ * The models and efforts people set for the project's agents (project.agent_levels_set). A missing model is the
+ * runner's own (runner.json's models), a null effort the tier's rule; a task's own model and effort win over them.
+ */
+export interface AgentLevels {
+  /** By role and vendor: workers', and leads' (also a strong task's). */
+  models: Record<AgentRole, Partial<Record<Vendor, string>>>;
+  effort: Record<AgentRole, Effort | null>;
+}
+
+/** A project secret as people see it: never its value. */
+export interface SecretSummary {
+  name: string;
+  /** The agent's variable holds the path of a file with the value, not the value. */
+  file: boolean;
+  setAt: number;
+  setBy: string;
 }
 
 export interface Agent {
@@ -659,7 +692,7 @@ export interface AccountLoad {
 
 /** The project's numbers on the Load page. Ages and time left are as of HubLoad.now. */
 export interface ProjectLoad {
-  /** Runner workers that take a slot; the lead's target (null for none); AGFLOW_MAX_WORKERS. */
+  /** Runner workers that take a slot; the worker target people set (null for none); AGFLOW_MAX_WORKERS. */
   workers: { running: number; target: number | null; cap: number };
   /**
    * The slots of the runners that can take a worker, now or once a slot frees (online, not draining, git ready, with a
@@ -685,6 +718,23 @@ export interface ProjectLoad {
   deadline: { at: number | null; leftMs: number | null };
   /** main's check (AGFLOW_AUTO_MERGE); null until one passed or failed. */
   main: MainHealth | null;
+  /** Every runner that is not retired, with its worker slots: why slots idle reads next to them. */
+  runners: RunnerLoad[];
+  /**
+   * Why work does not fill the slots: the ready tasks' wait reasons from the scheduler's last tick, and the tasks
+   * blocked on dependencies, grouped by kind (groupWaits).
+   */
+  waits: WaitGroup[];
+}
+
+/** A runner on the Load page: its worker slots, all and taken, and whether it can take a worker now. */
+export interface RunnerLoad {
+  id: string;
+  owner: string;
+  capacity: number;
+  busy: number;
+  /** 'ok' when it can take a worker now (a free slot and a usable vendor); otherwise why placement passes it over. */
+  state: 'ok' | PlacementRefusal;
 }
 
 /**

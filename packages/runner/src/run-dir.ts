@@ -23,6 +23,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
+import type { AgentSecret } from '@agflow/core';
 import type { AgentGitPaths } from './git/run';
 
 export interface RunDir extends AgentGitPaths {
@@ -42,6 +43,8 @@ export interface RunDir extends AgentGitPaths {
   tools: string;
   /** First on the agent's PATH: the gh and glab shims. */
   bin: string;
+  /** The project's file secrets, one file each by name (mode 0600, in a directory of mode 0500). */
+  secrets: string;
 }
 
 export function runDirOf(clone: string, tools: string): RunDir {
@@ -60,7 +63,18 @@ export function runDirOf(clone: string, tools: string): RunDir {
     sshRefusal: join(tools, 'ssh-refusal'),
     ghConfigDir: join(tools, 'gh-config'),
     glabConfigDir: join(tools, 'glab-config'),
+    secrets: join(tools, 'secrets'),
   };
+}
+
+/**
+ * The agent's variables for the spec's secrets: a plain secret's value, or for a file secret the path writeRunDir wrote
+ * it to (so KUBECONFIG=/path works). Only agent launches get them, never a check's or a preparation's environment.
+ */
+export function secretEnv(secrets: readonly AgentSecret[] | undefined, dir: Pick<RunDir, 'secrets'>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const secret of secrets ?? []) env[secret.name] = secret.file ? join(dir.secrets, secret.name) : secret.value;
+  return env;
 }
 
 /** The line the hub cannot write, since it does not know the clone's path (X-17). */
@@ -149,6 +163,24 @@ export function removeAgentTools(tools: string): void {
   rmSync(tools, { recursive: true, force: true });
 }
 
+/**
+ * Removes an attempt's file secrets (RunDir.secrets) at once, leaving the rest of its tools directory read-only as it
+ * was: a cleanup does it before the steps that can fail, so no kubeconfig or key outlives its attempt. None is no
+ * error.
+ */
+export function removeAgentSecrets(tools: string): void {
+  const secrets = join(tools, 'secrets');
+  const stat = lstatOrNull(secrets);
+  if (!stat) return;
+  chmodSync(tools, 0o700);
+  try {
+    if (stat.isDirectory()) chmodSync(secrets, 0o700);
+    rmSync(secrets, { recursive: true, force: true });
+  } finally {
+    chmodSync(tools, 0o555);
+  }
+}
+
 export interface RunDirInput {
   clone: string;
   /** paths.agentTools(project, attemptId). */
@@ -159,6 +191,8 @@ export interface RunDirInput {
   brief: string;
   /** runner.json's commitIdentity. */
   identity: { name: string; email: string };
+  /** The spec's secrets; the file ones are written to the secrets directory (secretEnv names their paths). */
+  secrets?: readonly AgentSecret[] | undefined;
 }
 
 /**
@@ -183,6 +217,12 @@ export function writeRunDir(input: RunDirInput): RunDir {
   writeNew(join(dir.bin, 'gh'), refusal('gh'), 0o555);
   writeNew(join(dir.bin, 'glab'), refusal('glab'), 0o555);
   writeNew(dir.sshRefusal, refusal('SSH (git push, fetch or clone over ssh)'), 0o555);
+  const files = (input.secrets ?? []).filter((secret) => secret.file);
+  if (files.length > 0) {
+    mkdirSync(dir.secrets, { mode: 0o700 });
+    for (const secret of files) writeNew(join(dir.secrets, secret.name), secret.value, 0o600);
+    chmodSync(dir.secrets, 0o500);
+  }
   // Read-only, so not even the agent's own git, running as the owner, can change it.
   for (const path of [dir.ghConfigDir, dir.glabConfigDir, dir.bin, dir.tools]) chmodSync(path, 0o555);
   return dir;

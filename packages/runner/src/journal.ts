@@ -66,14 +66,14 @@ export function idempotencyKey(command: RunnerCommand): string | null {
   }
 }
 
-/** The command without its agent token. */
+/** The command without its agent token and secrets. */
 export function journaledCommand(command: RunnerCommand): JournaledCommand {
   if (command.kind === 'start_attempt') {
-    const { agentToken: _token, ...attempt } = command.attempt;
+    const { agentToken: _token, secrets: _secrets, ...attempt } = command.attempt;
     return { kind: command.kind, attempt };
   }
   if (command.kind === 'resume_attempt') {
-    const { agentToken: _token, ...rest } = command;
+    const { agentToken: _token, secrets: _secrets, ...rest } = command;
     return rest;
   }
   return command;

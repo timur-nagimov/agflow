@@ -94,6 +94,23 @@ If activation or server readiness fails, the script restores the previous symlin
 
 After deployment open the UI, sign in as each allowed user, check live Timeline updates, and connect one Mac runner. Check the Caddy certificate and runner reconnect after a hub restart. These are deployment acceptance checks, separate from the local regression suite.
 
+### Secrets, models and effort (runner protocol 6)
+
+The project secrets, and a model and effort per task and per project ([README](../README.md#secrets-models-and-effort)),
+need runner protocol 6. Deploy the hub first, then update the runners: the hub sends the effort and the secrets only
+to runners of protocol 6, so v0.3.0 runners (protocol 4) keep working, with the model but without the effort or any
+secret, and their agents' briefs name no secrets. The database needs no schema change: the hub creates the
+`project_secrets` table when it opens the database, and an older hub opened on it again leaves the table alone. The
+agent levels are `project.agent_levels_set` events. The values sit in the hub's database, so its backups and archives
+hold them: keep the backup folder as private as the database.
+
+### Upgrading to v0.4.0
+
+Deploy the hub first, then the runners. A v0.3.0 hub takes runner protocols up to 4, so a v0.4.0 runner (protocol 6)
+that reaches one exits and does not restart by itself: restart it once the hub is upgraded. To roll back the hub to
+v0.3.0, downgrade the runners too. Nothing in the database needs undoing: an older hub ignores `project_secrets` and
+the new events.
+
 ### Upgrading to v0.3.0
 
 v0.3.0 changes neither the database (schema version 4, as since v0.1.0) nor the runner protocol of v0.2.0. Deploy it
@@ -190,17 +207,23 @@ M2 leaves merging to people: the lead accepts a task and a person merges its bra
 `AGFLOW_AUTO_MERGE=1` agflow merges accepted work itself ([Unattended operation](#unattended-operation)), and no
 script needs to. To run a project unattended without it, an operator script can do the bookkeeping. Set `AGFLOW_OPERATOR_TOKEN` (at least 32 characters,
 for example `openssl rand -hex 32`) and `AGFLOW_OPERATOR_USER` (an allowed login the script acts as) in
-`/etc/agflow/hub.env` and restart. Seven routes then accept the header `X-Agflow-Operator: <token>`:
+`/etc/agflow/hub.env` and restart. These routes then accept the header `X-Agflow-Operator: <token>`:
 
 | Route | Does |
 |---|---|
 | `PUT /api/operator/goal` `{ "text": string, "baseVersion": number }` | sets the project goal (the usual version check applies) |
 | `PUT /api/operator/deadline` `{ "deadline": string \| null }` | sets when the project must be done, as an ISO 8601 date and time with `Z` or an offset (`2026-11-16T18:00:00+03:00`); `null` takes it away |
+| `GET /api/operator/timeline` | answers the start, stages and deadline as epoch-ms times, with stages in time order |
+| `PUT /api/operator/timeline` `{ "startsAt": ISO \| null, "deadline": ISO \| null, "stages": [{ "at": ISO, "name": string, "note"?: string \| null }] }` | sets the schedule together; each ISO time needs a zone; answers the same timeline as GET |
 | `POST /api/operator/tasks/:id/merged` `{ "sha"?: string }` | marks an accepted task merged |
 | `POST /api/operator/tasks/:id/unblock` `{ "note"?: string }` | unblocks a task |
 | `POST /api/operator/messages` (same body as `POST /api/messages`) | sends a message as the operator's person |
 | `GET /api/operator/project` | answers the project, its number of tasks, and the hub's main branch (`AGFLOW_MAIN_BRANCH`), where `agflow start` puts the seed |
 | `POST /api/operator/project/reset` `{ "name", "repo", "deadline": ISO 8601 or null, "goal", "rules": string[] }` | replaces the project with a new one ([Start a new project](#start-a-new-project)) |
+| `GET /api/operator/secrets` | answers the project's secrets: names, whether each is a file, when and by whom set; never a value |
+| `PUT /api/operator/secrets/:name` `{ "value": string, "file"?: boolean }` | sets a secret (`agflow secret set`); runner agents get it from their next start or resume |
+| `DELETE /api/operator/secrets/:name` | removes a secret |
+| `PUT /api/operator/agent-levels` `{ "models": { "worker": {...}, "lead": {...} }, "effort": { "worker", "lead" } }` | sets the project's models per role and vendor (`claude`, `codex`) and efforts per role (`low` to `max`, or `null`) |
 
 Call them on the server (`curl http://127.0.0.1:8787/...`), so the token never leaves it; `agflow start` is the one
 caller meant for a laptop. Without the token the routes do not exist. A person's CLI token, which runners hold, still
@@ -226,14 +249,15 @@ The reset, in one go:
    retention never prunes;
 2. empties the old project: tasks, attempts, submissions, messages, events, goal versions and notes, lead and task
    notes, approvals, deliveries, the runner commands about its work, internet grants and the record of agent fetches,
-   runner agents and their tokens, attempt logs, rejected runner events and the lead seat;
+   runner agents and their tokens, attempt logs, rejected runner events, the lead seat, the project's secrets and,
+   with the events, its agent models and efforts;
 3. keeps sessions, CLI sign-ins, people's live agents, runners and vendor accounts with their quota limits, but
    clears every owner-away mark (left by an approval that expired) and the runners' counts of failed starts;
 4. sets the name, repository and deadline, unpauses, clears the worker target and the vendor preference, and raises
    the epoch and the id counters as a restore does, so no new attempt, branch or ref collides with an old one; the
    epoch also goes to the backup folder's `epoch` file, so a later restore of an older backup lands above it;
-5. sets goal v1 and posts the rules as standing rules, as the operator's person (event `project.reset`, and
-   `project.deadline_set` when there is a deadline);
+5. sets goal v1 and posts the rules as standing rules, as the operator's person (event `project.reset`,
+   `project.deadline_set` when there is a deadline, and `project.format_set` for a game or ops format);
 6. closes every runner link. Each runner says hello again, and the hub, which no longer knows the attempts it
    reports, lists them in the welcome's stop list, as after a restore.
 
@@ -245,6 +269,31 @@ database's project is the hub's.
 This replaces the manual procedure: drain the runners, stop the hub, move the database aside, start it, copy the
 sessions back, raise the epoch with the restore tool, set the goal and undrain. To go back to an archived project,
 restore its archive as a backup ([Backups and restore](#backups-and-restore)).
+
+### A game or an ops hackathon
+
+Start it with `agflow start --format game` or `--format ops` (the README's
+[Formats](../README.md#formats-product-game-and-ops) says what each seeds and how the lead plans); people can change the
+format later on the web Goal page. A hub of an older release refuses `--format`; upgrade the hub first. Before agents
+start:
+
+- **Secrets.** A game bot reads the server's address from `GAME_URL` and the team's token from `GAME_TOKEN`; give both
+  to agents as project secrets, never in the spec, a goal or a standing rule. For ops, the stand's SSH keys and kubectl
+  configuration go the same way. Workers on tasks get them; the lead and review agents do not.
+- **One player.** Two clients with the same game token fight each other. Every task that plays holds `@game` in its
+  owned paths, and the dispatcher never runs two tasks that name the same `@` resource at once; a player frees it when
+  it submits. People who try the bot by hand stop the player task first.
+- **Stages.** A game moves from training rounds on a test server to final rounds on a final server. Set the new
+  `GAME_URL` just before the final stage starts: an agent gets a secret's new value only at its next start or resume,
+  so a player that is already running keeps the old server. Put the restart in the final stage's note, which the lead
+  gets when the stage starts ([Enter a hackathon schedule](#enter-a-hackathon-schedule)): "restart the player task
+  (`replace_agent`) so it picks up GAME_URL". Set the deadline to the end of the finals. During an ops hackathon the
+  deadline is the end of the scoring window.
+- **Workers.** Keep the worker target at the cap: in ops, watch tasks and fixes run side by side, each holding the
+  `@<service>` entries of what it may change; in a game, analysis and strategy tasks run beside the one player.
+- **Runners.** Agents reach the game server or the stand only on runners with the open profile (`agflow runner setup
+  --preset hackathon`). A lead on a runner of an older release plans ops work as kind `code`, since its bridge does not
+  know kind `ops`, so those tasks get reviews and the no-tests rule; update the runners with the hub.
 
 ## Unattended operation
 
@@ -311,8 +360,8 @@ after a change. The details are in the
   agent whose check fails hears which task fixes `main`, and when the failure is not from its change it calls
   `declare_blocked`: agflow then parks the task instead of blocking it. The attempt is replaced, which counts no
   failure, asks for a handoff note and tells nobody, and the task waits, ready, with the board saying why, until
-  `main`'s check passes, or 45 minutes at most. The lead's situation report names the parked tasks, and the idle
-  nudge counts them as dispatchable. An agent that stalls while its last submission failed this way is parked the
+  `main`'s check passes, or 45 minutes at most. The lead's situation report and the idle nudge name the parked
+  tasks, which fill no slot for the nudge. An agent that stalls while its last submission failed this way is parked the
   same way. A pass afterwards tells people and the lead, and cancels the fix task if nobody has started it.
   The Load page shows where the check of `main` passed, or since when it fails. Only runners of this release
   (runner protocol 4) that can prepare dependencies, as `agflow runner status` shows, check `main`, so deploy the hub
@@ -351,17 +400,22 @@ Two more settings are on by default:
 
 - **The idle nudge, `AGFLOW_IDLE_NUDGE_SECONDS` (60) and `AGFLOW_IDLE_NUDGE_MINUTES` (5).** Removes: a person noticing
   that workers sit idle and telling the lead to plan more. While a runner lead holds the seat and the dispatchable
-  ready tasks (those the scheduler may start once a worker slot is free; a task parked for a failing `main` counts as
-  one) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
+  ready tasks (those the scheduler may start now, or at full load those a runner could take as its slots free; a task
+  parked for a failing `main` counts as none) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
   the lead one message: the worker slots, the ready, parked, blocked, submitted and accepted tasks, each account's
-  quota, the time left to the deadline, and what to plan next (the spec until it is covered, then the requirements
-  `docs/STATUS.md` does not show working, the demo check's defects and the gaps agents named, missing tests, demo
-  polish and new features, and only fixes in the last hour). So a lead whose every slot is busy hears too, before the
-  work runs out; its situation report says why ready tasks wait (a path overlap, quota, a full runner, no free slot)
-  and names the parked ones. No other follows for `AGFLOW_IDLE_NUDGE_MINUTES`; the event `lead.idle_nudged` records
+  quota, the current and next stage and the time left to the deadline, and what to plan next (the spec until it is
+  covered, then, in a product, the requirements `docs/STATUS.md` does not show working, the demo check's defects and
+  the gaps agents named, missing tests, demo polish and new features, and only fixes in the last hour; in a game or an
+  ops hackathon, the order its guide gives). Tasks waiting on dependencies or on a resource (an `@`
+  owned path another task holds) fill no slot, so the nudge asks for work that can start now: independent features,
+  tests, research, improvements of finished work. So a lead whose every slot is busy hears too, before the work runs
+  out; its situation report says why ready tasks wait (a resource, quota, a full runner, no free slot) and names the
+  parked ones. Overlapping owned files hold no task back: they only start after the tasks without an overlap, and the
+  Load page's Why slots idle groups the waits by kind. No other follows for `AGFLOW_IDLE_NUDGE_MINUTES`; the event `lead.idle_nudged` records
   each one. None goes out before the goal is set, while worker dispatch is held (a paused project, the churn guard),
   or once the deadline has passed, and `AGFLOW_IDLE_NUDGE_MINUTES=0` turns it off. Risk: the lead keeps adding work
-  until the deadline, so the subscriptions stay in use; pause the project, or set a lower worker target, to stop it.
+  until the deadline, so the subscriptions stay in use; pause the project, or set a lower worker target on the Load
+  page, to stop it. The lead cannot lower the target itself: `request_agents` only raises or clears it.
 - **The demo check, `AGFLOW_DEMO_CHECK_EVERY` (5).** Removes: a person trying the product by hand from time to time.
   After every N tasks merged, the hub creates one demo-check task, created by `system`, unless one is still open.
   Without `AGFLOW_AUTO_MERGE=1`, accepted tasks count until something marks a task merged. Its agent starts the
@@ -378,9 +432,37 @@ Two more settings are on by default:
   into a fix task, then accept the check. `0` turns it off. Risk: it runs on the stronger model, the lead's, so it
   draws on the lead's quota once every N tasks, and more in the last hour.
 
+### Enter a hackathon schedule
+
+For DatsEscape, training rounds start on 11 December 2026 at 19:00 MSK, final rounds on 12 December at 17:00 MSK,
+and the deadline is 12 December at 20:00 MSK. Enter the offset explicitly (`+03:00` for MSK):
+
+```bash
+agflow start --spec rules.md --repo acme/datsescape --format game --stack python \
+  --starts '2026-12-11T19:00:00+03:00' \
+  --stage '2026-12-11T19:00:00+03:00 Training rounds' \
+  --stage '2026-12-12T17:00:00+03:00 Final rounds: restart the player task (replace_agent) so it picks up GAME_URL' \
+  --deadline '2026-12-12T20:00:00+03:00'
+```
+
+Or open **Goal → Timeline → Edit timeline** in the web UI. Enter the start and deadline, add the Training rounds
+and Final rounds stages, put `restart the player task (replace_agent) so it picks up GAME_URL` in the final stage's
+note, and save. Web inputs use the browser's local zone; in Moscow enter the times above. Elsewhere enter their local
+equivalents. The editor
+sends ISO times with offsets through `PUT /api/project/timeline`; `GET /api/project/timeline` reads the schedule.
+The operator equivalents are `PUT /api/operator/timeline` and `GET /api/operator/timeline` in the table above.
+There are at most 12 stages, with one-line names of 1–60 characters and notes of up to 1,000 characters.
+
+Every page's header shows the stage, the time to the next stage and deadline, and a progress bar; without a deadline
+it is hidden. Load shows every stage and note. The lead's situation report and idle nudge include the stages and
+remaining time. At each stage the hub tells people and the lead its name, time and note once, even across restarts.
+It announces only stages the timeline held when their time came: a stage entered, re-added or moved back after its
+time stays silent. Changing a stage's time or name makes a new stage; a note-only edit does not repeat it. Reset clears the stages and defaults the start to the reset's time. `--starts` and `--stage`
+also accept `+Nh` / `+Nm` from now, just as `--deadline` does.
+
 ### At the deadline
 
-When the project's deadline passes (`agflow start --deadline`, or the operator's deadline route), the hub presses
+When the project's deadline passes (`agflow start --deadline`, the Goal page or an operator route), the hub presses
 Pause, once for that deadline, and records `project.deadline_reached`. It is the usual pause: no worker or lead
 starts, the idle nudge stops, and the agents already running finish or hand off what they hold. On top of it, while
 the project stays paused past its deadline, no merge goes into `main`: accepted work waits in `merging`, a merge
@@ -389,8 +471,8 @@ deadline passed and merges are held; `main` as agflow last merged it, with what 
 run yet); and the last `main` whose check passed, the one to show if the newest fails. **Resume** in the web UI goes
 on: workers start again and accepted work merges. A deadline moved later lifts the merge hold at once, and pauses
 the project again when it passes; with no deadline nothing changes. Risk: a mistyped deadline (`+36m` for `+36h`)
-pauses an unattended run at that time; `agflow start` prints the deadline it set, and the Load page shows the time
-left.
+pauses an unattended run at that time; `agflow start` prints the deadline it set, and the header and Load
+page show the time left.
 
 ### Hackathon settings
 
@@ -417,7 +499,8 @@ AGFLOW_APPROVAL_MINUTES=5
 ```
 
 - `AGFLOW_MAX_WORKERS=20`: room for every runner slot, 6 on each Mac with `--preset hackathon` and 8 on the VM
-  ([linux-runner.md](linux-runner.md)).
+  ([linux-runner.md](linux-runner.md)). The scheduler fills them all; only a person lowers the worker target, on the
+  Load page, and **Use every slot** there clears it again.
 - `AGFLOW_QUOTA_WAIT_MINUTES=5`: a worker whose account ran out waits for its reset only when it comes within 5
   minutes, not 45; otherwise another account takes over its task.
 - `AGFLOW_LEAD_ROTATE_WAKEUPS=100`: twenty workers wake the lead often, and at 20 wake-ups it would keep starting over
@@ -517,6 +600,14 @@ Work that stops on its own reaches people as a message from agflow on the Messag
   task the lead does too, with the vendor and what to do: reword the task or set its `vendorHint` to the other vendor
   with `update_task`, then unblock it, or cancel it. For a review, both hear instead that agflow accepts the task it
   reviews, as its check passed.
+- **Too many standing rules.** When more than 12 standing rules are active, or the lead's brief cannot show them
+  all, the lead hears how many there are, their characters and how many its brief shows, and is asked to compact
+  them: `list_rules`, a few merged rules under 600 characters each, then `retire_rules` with the ids they replace and
+  a reason; rules about past deadlines, finished tasks or stages that are over go, and people hear which of their
+  rules look out of date, since the lead may retire only agents' rules. At most once an hour (the event
+  `lead.rules_nudged`, so a restart keeps the limit). The rule tools ship in the runner's bridge: a runner lead on
+  v0.3.0 or older lacks them until its runner is upgraded. People retire any rule, several at once with a reason, on
+  the Knowledge page (`POST /api/rules/retire` with `{ ids, reason }`, recorded as `rule.removed`).
 - **The deadline.** People and the lead hear that the project is paused and merges are held, with where `main`
   stands ([At the deadline](#at-the-deadline)).
 - **Runners failing the same way.** When three attempts at a task end the same way on runners, it is blocked for a

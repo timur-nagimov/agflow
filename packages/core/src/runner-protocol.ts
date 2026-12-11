@@ -4,7 +4,18 @@
 // apart.
 import { z } from 'zod';
 import { isValidWipRefPrefix, parseAttemptId } from './naming';
-import { BranchSchema, CommitShaSchema, RoleSchema, TaskIdSchema, TaskTierSchema, VendorSchema } from './schemas';
+import {
+  BranchSchema,
+  CommitShaSchema,
+  EffortSchema,
+  RoleSchema,
+  SECRET_MAX_BYTES,
+  SECRET_MAX_COUNT,
+  SecretNameSchema,
+  TaskIdSchema,
+  TaskTierSchema,
+  VendorSchema,
+} from './schemas';
 import { SUBMIT_ERRORS } from './submit-errors';
 import type {
   AgentRole,
@@ -12,6 +23,7 @@ import type {
   AttemptFacts,
   AttemptLogEntry,
   AttemptPhase,
+  Effort,
   Fence,
   ProfileSummary,
   Runner,
@@ -26,9 +38,13 @@ import type {
 /**
  * Protocol 2 added settings answers. Protocol 3 added the welcome's project, merge_task, the check that
  * attempt.submitted reports with its new codes, and the attempt spec's tier. Protocol 4 adds check_main.
- * Protocol 5 adds memory_low admission and runner state.
+ * Protocol 5 adds memory_low admission and runner state. Protocol 6 adds the attempt spec's effort and secrets, and
+ * the resume's secrets (SPEC_LEVELS_PROTOCOL).
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
+
+/** The oldest protocol whose start takes an effort and secrets, and whose resume takes secrets. */
+export const SPEC_LEVELS_PROTOCOL = 6;
 
 /** The WebSocket close codes the hub ends a runner's link with. */
 export const CLOSE_CODES = {
@@ -212,6 +228,8 @@ export type RunnerCommand =
       taskPack: string | null;
       restore: AttemptSpec['restore'];
       acceptanceIds: string[];
+      /** The project's secrets as now (protocol 6), as the start's; runners never store them. */
+      secrets?: AgentSecret[];
     }
   | {
       kind: 'deliver';
@@ -327,6 +345,16 @@ export interface InjectedMessage {
   text: string;
 }
 
+/**
+ * A project secret in a start or resume (protocol 6): the agent's environment variable name holds the value, or for a
+ * file secret the path of a private file holding it. Only the hub's send adds them; nothing stores or logs them.
+ */
+export interface AgentSecret {
+  name: string;
+  value: string;
+  file: boolean;
+}
+
 export interface AttemptSpec {
   attemptId: string;
   taskId: string | null;
@@ -340,6 +368,13 @@ export interface AttemptSpec {
    * older runner, whose schema would refuse the start.
    */
   tier?: TaskTier;
+  /**
+   * The reasoning effort (protocol 6): the task's or the project's; absent: the tier's rule. The hub never sends it to
+   * an older runner.
+   */
+  effort?: Effort;
+  /** The project's secrets (protocol 6), added at each send like the agent token; absent: none. */
+  secrets?: AgentSecret[];
   fence: Fence;
   agentToken: string;
   hubUrl: string;
@@ -578,6 +613,16 @@ export const InjectedMessageSchema = schemaFor<InjectedMessage>()(
 
 const RestoreSchema = z.strictObject({ paths: z.array(Name), base: RefSchema.nullable() });
 
+const AgentSecretsSchema = z
+  .array(
+    z.strictObject({
+      name: SecretNameSchema,
+      value: z.string().max(SECRET_MAX_BYTES),
+      file: z.boolean(),
+    }),
+  )
+  .max(SECRET_MAX_COUNT);
+
 /**
  * A lead attempt has a lead attempt id and no task, branch or WIP ref; a worker has all three, and its attempt
  * id names its task. The runner builds clone paths and refs from these, so they must agree.
@@ -599,6 +644,8 @@ export const AttemptSpecSchema = schemaFor<AttemptSpec>()(
       vendor: VendorSchema,
       model: Name.nullable(),
       tier: TaskTierSchema.optional(),
+      effort: EffortSchema.optional(),
+      secrets: AgentSecretsSchema.optional(),
       fence: FenceSchema,
       agentToken: AgentTokenSchema,
       hubUrl: z.url({ protocol: /^https?$/, error: 'expected the hub URL, http or https' }),
@@ -639,6 +686,7 @@ export const RunnerCommandSchema = schemaFor<RunnerCommand>()(
       taskPack: z.string().nullable(),
       restore: RestoreSchema,
       acceptanceIds: z.array(Name),
+      secrets: AgentSecretsSchema.optional(),
     }),
     z.strictObject({
       kind: z.literal('deliver'),

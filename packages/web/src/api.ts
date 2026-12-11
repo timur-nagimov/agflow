@@ -1,4 +1,6 @@
 import type {
+  AgentLevels,
+  SecretSummary,
   AccountQuota,
   Agent,
   AgentRole,
@@ -16,11 +18,14 @@ import type {
   MessageView,
   NewTaskInput,
   Project,
+  ProjectFormat,
   Runner,
   RunnerSettings,
   SearchResult,
   Task,
   TaskDetail,
+  Timeline,
+  TimelineInput,
 } from '@agflow/core';
 import { TASK_ACTIONS, type TaskAction } from './format';
 
@@ -141,14 +146,28 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     signOut: () => request<{ ok: true }>('POST', '/auth/logout'),
 
     status: () => request<HubStatus>('GET', '/api/status'),
+    timeline: () => request<Timeline>('GET', '/api/project/timeline'),
+    saveTimeline: (input: TimelineInput) => request<Timeline>('PUT', '/api/project/timeline', input),
     setPaused: (paused: boolean) => request<Project>('POST', '/api/project/pause', { paused }),
     setRunnerLeads: (runnerLeads: boolean) => request<Project>('PATCH', '/api/project', { runnerLeads }),
+    format: async () => (await request<{ format: ProjectFormat }>('GET', '/api/project/format')).format,
+    setFormat: async (format: ProjectFormat) =>
+      (await request<{ format: ProjectFormat }>('PUT', '/api/project/format', { format })).format,
 
     goal: () => request<GoalState>('GET', '/api/goal'),
     goalHistory: async () => (await request<{ versions: GoalVersion[] }>('GET', '/api/goal/history')).versions,
     goalDiff: async (from: number, to: number) =>
       (await request<{ lines: DiffLine[] }>('GET', `/api/goal/diff${queryString({ from, to })}`)).lines,
     saveGoal: (text: string, baseVersion: number) => request<GoalVersion>('PUT', '/api/goal', { text, baseVersion }),
+
+    // The project's secrets: names only come back, never values.
+    secrets: async () => (await request<{ secrets: SecretSummary[] }>('GET', '/api/project/secrets')).secrets,
+    setSecret: (name: string, value: string, file: boolean) =>
+      request<SecretSummary>('PUT', `/api/project/secrets/${encodeURIComponent(name)}`, { value, file }),
+    removeSecret: (name: string) =>
+      request<{ ok: true }>('DELETE', `/api/project/secrets/${encodeURIComponent(name)}`),
+    agentLevels: () => request<AgentLevels>('GET', '/api/project/agent-levels'),
+    setAgentLevels: (levels: AgentLevels) => request<AgentLevels>('PUT', '/api/project/agent-levels', levels),
 
     tasks: async () => (await request<{ tasks: Task[] }>('GET', '/api/tasks')).tasks,
     task: (id: string) => request<TaskDetail>('GET', `/api/tasks/${encodeURIComponent(id)}`),
@@ -179,6 +198,9 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
 
     runners: () => request<RunnerList>('GET', '/api/runners'),
     load: () => request<HubLoad>('GET', '/api/load'),
+    /** request_agents for a person: any count; one at the cap or above clears the target. */
+    setWorkerTarget: (count: number) =>
+      request<{ running: number; target: number }>('POST', '/api/staffing', { count, reason: 'set on the Load page' }),
     updateRunner: async (id: string, patch: RunnerPatch) =>
       (await request<{ runner: Runner }>('PATCH', `/api/runners/${encodeURIComponent(id)}`, patch)).runner,
     retireRunner: async (id: string): Promise<void> => {
@@ -199,6 +221,8 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     sendMessage: async (message: NewMessage) =>
       (await request<{ message: Message }>('POST', '/api/messages', message)).message,
     rules: async () => (await request<{ rules: Message[] }>('GET', '/api/rules')).rules,
+    ruleSummary: () => request<{ rules: Message[]; stats: { count: number; characters: number; shown: number; lead: boolean } }>('GET', '/api/rules?includeRetired=true'),
+    retireRules: (ids: number[], reason: string) => request<{ ok: true }>('POST', '/api/rules/retire', { ids, reason }),
     removeRule: (id: number) => request<{ ok: true }>('DELETE', `/api/rules/${id}`),
 
     events: async (query: EventQuery = {}) =>

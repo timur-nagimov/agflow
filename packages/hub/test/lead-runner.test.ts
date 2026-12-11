@@ -173,8 +173,9 @@ describe('starting a runner lead', () => {
   test('a runner lead holds the seat while starting, running, quota_wait or holding', () => {
     const { ctx, lead } = runningLead();
     addRunner(ctx);
-    // The lead's limit keeps leads off alice's account, on the other runner too, so its wait is not replaced.
-    setLimited(ctx, lead.runnerId as string, { vendor: 'claude', role: 'lead', resetsAt: ctx.now() + MINUTE });
+    // The lead model's limit keeps leads off alice's account, on the other runner too, so its wait is not replaced.
+    // Limits are kept per model id: the runner's lead model.
+    setLimited(ctx, lead.runnerId as string, { vendor: 'claude', role: 'claude-opus-5-5', resetsAt: ctx.now() + MINUTE });
     for (const status of ['starting', 'running', 'quota_wait', 'holding'] as const) {
       updateAttempt(ctx, lead.id, { status, quotaResetsAt: status === 'quota_wait' ? ctx.now() + MINUTE : null });
       expect([status, seatHolderId(ctx)]).toEqual([status, lead.agentId]);
@@ -200,7 +201,7 @@ describe('an empty lead seat', () => {
     const mac = addRunner(ctx);
     const vm = addRunner(ctx, { owner: 'bob', vendors: ['claude', 'codex'] });
     ctx.db.query("UPDATE runners SET state = 'offline' WHERE id = $id").run({ id: mac });
-    setLimited(ctx, vm, { vendor: 'claude', role: 'lead', resetsAt: ctx.now() + 60 * MINUTE });
+    setLimited(ctx, vm, { vendor: 'claude', role: 'claude-opus-5-5', resetsAt: ctx.now() + 60 * MINUTE });
     markVendorNotReady(ctx, vm, 'codex');
     const told =
       `No lead is running: no runner can take the lead seat (${mac} offline; ${vm} claude quota used up, codex not ` +

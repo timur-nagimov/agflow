@@ -1,6 +1,14 @@
 // What the Load page and the top strip say (GET /api/load). Free of the DOM, so the wording is unit-tested; the hub
 // computes every number, with core's placement rules for the accounts.
-import { type AccountLoad, type HubLoad, PLACEMENT_REFUSAL_WORDS, type ProjectLoad } from '@agflow/core';
+import {
+  type AccountLoad,
+  type HubLoad,
+  PLACEMENT_REFUSAL_WORDS,
+  type ProjectLoad,
+  type RunnerLoad,
+  type WaitGroup,
+  type WaitKind,
+} from '@agflow/core';
 import { type Tone, VENDOR_NAMES, duration, percent, shortSha } from './format';
 import { clockTime } from './runners';
 
@@ -41,10 +49,39 @@ export function resetText(resetsAt: number | null, now: number): string {
   return resetsAt === null ? 'unknown' : clockTime(resetsAt, now);
 }
 
-/** "2 running of 4, the lead's target (the cap is 6)", or "3 running of 4, the cap". */
+/** "2 running of 4, the worker target (the cap is 6)", or "3 running of 4, the cap". */
 export function workersText(workers: ProjectLoad['workers']): string {
   if (workers.target === null) return `${workers.running} running of ${workers.cap}, the cap`;
-  return `${workers.running} running of ${workers.target}, the lead's target (the cap is ${workers.cap})`;
+  return `${workers.running} running of ${workers.target}, the worker target (the cap is ${workers.cap})`;
+}
+
+/** The worker target form's count: a whole number from 0, or null for anything else. */
+export function targetCount(text: string): number | null {
+  const trimmed = text.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+}
+
+/** What each kind of wait is called where the Load page says why slots idle. */
+export const WAIT_KIND_NAMES: Readonly<Record<WaitKind, string>> = {
+  runners: 'Runners full, offline or unfit',
+  quota: 'Quota',
+  overlap: 'Overlapping files',
+  resource: 'A resource in use',
+  dependencies: 'Dependencies',
+  target: 'The worker target or cap',
+  hold: 'A hold',
+};
+
+/** A group of waits: "3: T-1, T-4, T-7", or "12: T-1, T-4, T-7 and 9 more". */
+export function waitGroupText(group: WaitGroup): string {
+  const more = group.count - group.examples.length;
+  return `${group.count}: ${group.examples.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/** A runner's worker slots and whether it takes a worker now: "1 of 2 taken, ready", "2 of 2 taken, full". */
+export function runnerLoadText(runner: RunnerLoad): string {
+  const state = runner.state === 'ok' ? 'ready' : PLACEMENT_REFUSAL_WORDS[runner.state];
+  return `${runner.busy} of ${runner.capacity} taken, ${state}`;
 }
 
 /** "4 of 6 taken, 2 free". */
