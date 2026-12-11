@@ -156,7 +156,7 @@ its runners move to it by themselves.
 ```bash
 agflow operator-token set < operator-token.txt    # once: the hub's AGFLOW_OPERATOR_TOKEN, kept in the Keychain
 agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/afisha --create \
-  --collaborator bob --stack python --deadline +36h
+  --collaborator bob --stack python --starts +30m --stage "+24h Final rounds: switch servers" --deadline +36h
 ```
 
 - **The spec.** Each `--spec` is a file or a URL, which curl downloads. Markdown and text are taken as they are, a PDF
@@ -185,12 +185,20 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
   its backup folder, empties the old project (tasks, attempts, messages, events, the goal, approvals), keeps sign-ins,
   runners and vendor accounts, and sets the goal: implement SPEC.md, then keep improving the product until the
   deadline. A standing rule names the stack. `--deadline` is an ISO 8601 date and time with a zone, such as
-  `2026-11-16T18:00:00+03:00`, or a span such as `+36h`. When it passes, the hub pauses the project, holds merges into
-  `main` and tells people and the lead where `main` stands; Resume in the web UI goes on, and a mistyped deadline
-  pauses the run at that time ([At the deadline](docs/deploy-hub.md#at-the-deadline)). The hub is the one
+  `2026-11-16T18:00:00+03:00`, or a span such as `+36h` or `+90m`. When it passes, the hub pauses the project, holds
+  merges into `main` and tells people and the lead where `main` stands; Resume in the web UI goes on, and a mistyped
+  deadline pauses the run at that time ([At the deadline](docs/deploy-hub.md#at-the-deadline)). The hub is the one
   `agflow login` signed in to, or `--hub <url>`.
 - **`--format game|ops`** seeds a game bot or an ops repository in place of a product, and sets the project's
   format ([Formats](#formats-product-game-and-ops)).
+- **The timeline.** `--starts <time>` sets the start (by default the reset's time), and each
+  `--stage "<time> <name>[: <note>]"` adds a stage (up to 12), with times as `--deadline` takes them. People edit the
+  start, stages and deadline on the Goal page; every page's header shows the current stage, the time to the next one
+  and to the deadline, with a progress bar (none without a deadline), and Load shows the whole timeline. When a stage
+  starts, people and the lead get one message with its name, time and note, so the note is where to write what must
+  happen then; a stage entered, re-added or moved back after its time stays silent. The lead's report shows the
+  current and next stage.
+  See [Enter a hackathon schedule](docs/deploy-hub.md#enter-a-hackathon-schedule).
 - **A project with tasks.** Before it changes anything, `agflow start` asks
   `This replaces the hub's project <name> (<n> tasks); its database is archived. Continue? [y/N]`. Without a
   terminal it refuses, unless `--yes` is given, which also skips the question. A project with no task is replaced
@@ -366,7 +374,7 @@ under "Exclusive resources you hold", apart from its owned paths.
 | `AGFLOW_DB` | `data/agflow.db` | SQLite database file |
 | `AGFLOW_BACKUP_DIR` | `data/backups` | Hourly snapshots (24 hours), daily snapshots (newest 7) and start snapshots (newest 3), and the archive of each project a reset replaced (never pruned) |
 | `AGFLOW_WEB_DIST` | (unset) | Folder with the built web UI |
-| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, mark merged, unblock, message, project reset, secrets, agent levels) and the allowed login they act as; `agflow start` and `agflow secret` read it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
+| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, timeline, mark merged, unblock, message, project reset, secrets, agent levels) and the allowed login they act as; `agflow start` and `agflow secret` read it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
 | `AGFLOW_DEPENDENCIES_NEED_MERGE` | `0` | `1`: a dependency is done only once it is merged, not when it is accepted, so dependents start from a main branch that holds it |
 | `AGFLOW_AGENT_FETCH` | `0` | `1`: the hub downloads public web pages for Claude runner agents, for the lead and for the tasks the lead grants internet access; an agent that reads hostile text can then leak what its sandbox lets it read through the addresses it asks for. See [docs/deploy-hub.md](docs/deploy-hub.md#unattended-operation) |
 | `AGFLOW_LEAD_APPROVALS` | `0` | `1`: the agent holding the lead seat may answer the approval requests of other agents' Codex attempts: decline any of them with a reason, and approve them on a runner whose device policy does not reserve approvals to its owner, so a command the lead approves runs outside the sandbox on its owner's laptop without a person looking at it. |

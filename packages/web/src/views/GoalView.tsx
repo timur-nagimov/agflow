@@ -21,6 +21,7 @@ import { useHub } from '../hub';
 import { routeHref } from '../route';
 import { AgentLevelsCard, SecretsCard } from './AgentSettings';
 import { FormatSelector } from './FormatSelector';
+import { TimelineEditor } from './TimelineEditor';
 
 export function GoalView() {
   const { status, peopleSeen, markPeopleSeen } = useHub();
@@ -76,8 +77,9 @@ export function GoalView() {
           Describe what the project should achieve. The lead turns the goal into tasks and re-plans whenever it changes.
         </Empty>
       )}
-      {status.data ? <Lead seat={status.data.leadSeat} paused={status.data.project.paused} onChange={status.reload} /> : null}
       <FormatSelector />
+      <TimelineEditor />
+      {status.data ? <Lead seat={status.data.leadSeat} paused={status.data.project.paused} onChange={status.reload} /> : null}
       <AgentLevelsCard />
       <SecretsCard />
       {forPeople.length > 0 ? (

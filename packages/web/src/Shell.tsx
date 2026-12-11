@@ -6,6 +6,7 @@ import { useAction, useData, useRoute } from './hooks';
 import { type Hub, HubContext } from './hub';
 import { type Connection, useConnection } from './live';
 import { stripNumbers } from './load';
+import { TimelineStrip } from './TimelineStrip';
 import { NAV, type Route, navViewOf, routeHref } from './route';
 import { AgentsView } from './views/AgentsView';
 import { ApprovalsView } from './views/ApprovalsView';
@@ -63,6 +64,9 @@ export function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const route = useRoute();
   const connection = useConnection();
   const status = useData(() => api.status(), [], { relevant: statusChanged, refreshMs: 60_000 });
+  const timeline = useData(() => api.timeline(), [], {
+    relevant: (event) => event.type.startsWith('project.'), refreshMs: 60_000,
+  });
   // A ready task's wait reason changes with the scheduler's ticks, which send no event, hence the timer.
   const tasks = useData(() => api.tasks(), [], { relevant: taskChanged, refreshMs: 30_000 });
   // Heartbeats (power, disk, last seen) send no event, so the runners also reload on a timer.
@@ -185,6 +189,7 @@ export function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               </>
             ) : null}
             {counts ? <Progress counts={counts} /> : null}
+            {timeline.data ? <TimelineStrip timeline={timeline.data} /> : null}
           </header>
           {project?.paused ? (
             <div className="banner warn" role="status">

@@ -616,6 +616,8 @@ const M2_EVENTS: Record<HubEventType, { data: Record<string, unknown>; subject: 
     'system.recovery_started': none({ gapMs: 3 * 3_600_000, until: 60_000 }),
     'system.recovery_ended': none({}),
     'system.restored': none({ epoch: 2 }),
+    'project.timeline_set': none({ startsAt: 0, stages: [] }, 'user:alice'),
+    'project.stage_started': none({ name: 'Final', at: 0 }),
     'project.deadline_reached': none({ deadlineAt: 1_800_000 }),
   };
 })();
@@ -758,6 +760,8 @@ describe('M2 events', () => {
     expect(describeEvent(m2Event('system.recovery_started'))).toBe('The hub was down for 3 h; it recovers before it starts new work');
     expect(describeEvent(m2Event('system.recovery_ended'))).toBe('The hub finished recovering');
     expect(describeEvent(m2Event('system.restored'))).toBe('The hub was restored from a backup (epoch 2)');
+    expect(describeEvent(m2Event('project.timeline_set'))).toBe('alice updated the project timeline');
+    expect(describeEvent(m2Event('project.stage_started'))).toBe('Stage started: Final');
     expect(describeEvent(m2Event('project.deadline_reached'))).toBe('The deadline passed, so agflow paused the project');
   });
 
@@ -851,6 +855,8 @@ describe('M2 events', () => {
       'system.recovery_started': 'wait',
       'system.recovery_ended': 'done',
       'system.restored': 'wait',
+      'project.timeline_set': 'wait',
+      'project.stage_started': 'active',
       'project.deadline_reached': 'trouble',
     };
     for (const type of Object.keys(HUB_EVENT_TYPES) as HubEventType[]) {
