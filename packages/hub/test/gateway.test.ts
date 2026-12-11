@@ -816,6 +816,24 @@ test.each([2, 3])("hub-first upgrade: protocol %i gets a strong task's tier only
   else expect(start.attempt.tier).toBe('strong');
 });
 
+test("protocol 6: a worker's start carries the secrets, a lead's and a review agent's do not", async () => {
+  const { ctx, gateway, token } = setup();
+  const runner = await connectFakeRunner(ctx, gateway, { token, protocol: 6 });
+  setSecret(ctx, { name: 'GAME_TOKEN', value: 'token-value-2', file: false }, 'user:alice');
+  const [play, review] = createTasks(ctx, [newTask({ title: 'Play' }), newTask({ title: 'Review', kind: 'review' })], 'user:alice');
+  if (!play || !review) throw new Error('no tasks');
+  startRunnerAttempt(ctx, { runnerId: 'R-1', taskId: play.id, role: 'worker', vendor: 'claude' });
+  startRunnerAttempt(ctx, { runnerId: 'R-1', taskId: review.id, role: 'worker', vendor: 'claude' });
+  startRunnerAttempt(ctx, { runnerId: 'R-1', taskId: null, role: 'lead', vendor: 'claude' });
+  await settle();
+  const starts = runner.commands.flatMap(({ command }) => (command.kind === 'start_attempt' ? [command.attempt] : []));
+  expect(starts.map((attempt) => [attempt.taskId, attempt.secrets?.map((secret) => secret.name) ?? null])).toEqual([
+    [play.id, ['GAME_TOKEN']],
+    [review.id, null],
+    [null, null],
+  ]);
+});
+
 test.each([4, 5, 6])('hub-first upgrade: protocol %i gets the effort and the secrets only from protocol 6', async (protocol) => {
   const { ctx, gateway, token } = setup();
   // What the runner's hello reports: after the first resume, the attempt it still runs.

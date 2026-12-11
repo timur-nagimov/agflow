@@ -362,23 +362,34 @@ export function heldPaths(task: Pick<Task, 'status' | 'blockedKind' | 'ownedPath
   return usesResources ? task.ownedPaths : task.ownedPaths.filter((path) => !isExclusiveResource(path));
 }
 
-/** Another task that holds paths (heldPaths) overlapping the given task's, or null. */
-export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | 'ownedPaths'>): Task | null {
-  if (task.ownedPaths.length === 0) return null;
+/**
+ * The tasks that hold paths now, each with the paths it holds: heldPaths, and a cancelled task's exclusive resources
+ * while the runner attempt it stopped still runs (cancelTask), since its agent may play or change a service until then.
+ */
+function holdings(ctx: HubContext): { task: Task; paths: string[] }[] {
   const autoMerge = ctx.config.autoMerge === true;
-  return (
-    listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] }).find(
-      (other) => other.id !== task.id && pathsOverlap(task.ownedPaths, heldPaths(other, autoMerge)),
-    ) ?? null
+  const stopping = new Set(
+    (ctx.db.query(`SELECT id FROM tasks WHERE status = 'cancelled' AND ${RUNNER_HELD_SQL}`).all() as { id: string }[])
+      .map((row) => row.id),
   );
+  return listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked', 'cancelled'] })
+    .map((task) => ({
+      task,
+      paths: task.status !== 'cancelled' ? heldPaths(task, autoMerge)
+        : stopping.has(task.id) ? task.ownedPaths.filter(isExclusiveResource) : [],
+    }))
+    .filter((holding) => holding.paths.length > 0);
 }
 
-/** The tasks that hold paths now, each with the paths it holds (heldPaths). */
+/** Another task that holds paths (holdings) overlapping the given task's, or null. */
+export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | 'ownedPaths'>): Task | null {
+  if (task.ownedPaths.length === 0) return null;
+  return holdings(ctx).find((held) => held.task.id !== task.id && pathsOverlap(task.ownedPaths, held.paths))?.task ?? null;
+}
+
+/** The tasks that hold paths now, each with the paths it holds (holdings). */
 export function pathHolders(ctx: HubContext): Pick<Task, 'id' | 'ownedPaths'>[] {
-  const autoMerge = ctx.config.autoMerge === true;
-  return listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] })
-    .map((task) => ({ id: task.id, ownedPaths: heldPaths(task, autoMerge) }))
-    .filter((holder) => holder.ownedPaths.length > 0);
+  return holdings(ctx).map(({ task, paths }) => ({ id: task.id, ownedPaths: paths }));
 }
 
 /**

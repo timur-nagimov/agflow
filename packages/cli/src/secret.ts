@@ -1,4 +1,4 @@
-// agflow secret: the project's secrets, which runner agents get in their environment, set through the hub's operator
+// agflow secret: the project's secrets, which runner workers get in their environment, set through the hub's operator
 // routes with the operator token, as agflow start resets the project. A value is read from standard input only, never
 // from an argument (which would land in the shell's history and the process list), and the hub never answers one.
 import { SECRET_MAX_BYTES, type SecretSummary, SecretNameSchema } from '@agflow/core';
@@ -10,7 +10,7 @@ import { type OperatorTokenDeps, defaultTokenDeps, findOperatorToken } from './o
 import { configDir } from './paths';
 
 export const SECRET_HELP = `  agflow secret set <NAME> [--file] [--hub <url>] < value-file
-                                Give runner agents a secret, read from standard input, as the variable NAME;
+                                Give runner workers a secret, read from standard input, as the variable NAME;
                                 with --file NAME holds the path of a private file with the value (KUBECONFIG, keys)
   agflow secret list [--hub <url>]
                                 The project's secrets: names, files and when they were set, never values

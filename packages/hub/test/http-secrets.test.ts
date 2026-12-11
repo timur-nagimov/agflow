@@ -93,6 +93,13 @@ describe('agent levels and a task model and effort', () => {
     expect((await hub.call('GET', '/api/project/agent-levels', web)).json).toEqual(levels);
     const bad = { ...levels, effort: { worker: 'huge', lead: null } };
     expect((await hub.call('PUT', '/api/project/agent-levels', { ...web, body: bad })).status).toBe(400);
+    // A model in the other vendor's field would fail every start on that vendor: refused, naming the field.
+    for (const [vendor, model] of [['claude', 'gpt-6.1-sol'], ['codex', 'claude-opus-5-5']] as const) {
+      const crossed = { ...levels, models: { ...levels.models, worker: { [vendor]: model } } };
+      const refused = await hub.call('PUT', '/api/project/agent-levels', { ...web, body: crossed });
+      expect([refused.status, refused.json.message]).toEqual([400, expect.stringContaining(`models.worker.${vendor}`)]);
+    }
+    expect((await hub.call('GET', '/api/project/agent-levels', web)).json).toEqual(levels);
     const { ctx } = hub;
     const runnerId = addRunner(ctx, { vendors: ['claude', 'codex'] });
     const [plain, strong, own, codex] = createTasks(

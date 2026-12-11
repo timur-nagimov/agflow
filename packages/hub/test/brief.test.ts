@@ -450,6 +450,19 @@ describe('runner brief', () => {
     expect(buildAttemptSpec(ctx, held.attempt).brief).toContain('Secrets in your environment: DATS_TOKEN');
   });
 
+  test('the lead and a review agent get no secrets line: they hold no @ resource', () => {
+    const { ctx } = createTestContext();
+    setSecret(ctx, { name: 'GAME_TOKEN', value: 'value-of-the-token', file: false }, 'user:alice');
+    const lead = addRunnerLead(ctx);
+    const [review] = createTasks(ctx, [newTask({ kind: 'review' })], 'user:alice');
+    const reviewer = addRunnerAttempt(ctx, { taskId: review?.id });
+    const worker = addRunnerAttempt(ctx);
+    ctx.db.query('UPDATE runners SET protocol = 6').run();
+    expect(buildBrief(ctx, lead.agent)).not.toContain('Secrets in your environment');
+    expect(buildBrief(ctx, reviewer.agent)).not.toContain('Secrets in your environment');
+    expect(buildBrief(ctx, worker.agent)).toContain('Secrets in your environment: GAME_TOKEN.');
+  });
+
   test("a protocol-6 runner's agents get no secrets line while the project has none", () => {
     const { ctx } = createTestContext();
     const held = addRunnerAttempt(ctx);

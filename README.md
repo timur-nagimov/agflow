@@ -234,6 +234,9 @@ three, and people change it later on the web Goal page (or with `PUT /api/projec
 The format changes only the lead's guide (the game and ops lines take the place of the product-only ones, so its brief
 does not grow) and the idle nudge's planning order, the seeds and the demo check; the hub stores it as
 `project.format_set` events, without a migration. A change tells the lead to read its brief again (`get_brief`).
+Agents reach a game server or a stand only on runners with the open profile (`agflow runner setup --preset
+hackathon`, [Runner permissions and risks](#runner-permissions-and-risks)): under the standard one their commands
+reach package registries alone.
 
 **Tasks of kind `ops`** do their work on a live system (a game server, a stand) rather than in the repository. Their
 worker hears that it acts on the live stand: change only what the contract names, write how to undo each change
@@ -257,12 +260,14 @@ agflow secret rm DATS_TOKEN
 A name is `A-Z`, `0-9` and `_`, up to 64 characters, starting with a letter, and not one agflow, the vendors, git or
 the shell use (`AGFLOW_*`, `CLAUDE_*`, `CODEX_*`, `GIT_*`, `PATH`, `HOME`, `SHELLOPTS`, ...); a value holds at most
 64 KB, and a project at most 100 secrets. Every
-runner agent gets each secret as an environment variable, its commands included, from its next start or resume. A
+runner worker on a task gets each secret as an environment variable, its commands included, from its next start or
+resume. The lead and a review's agent get none: neither holds the task's `@` resources, so with the team token or the
+stand's keys either could play or act on the stand beside the task that holds them. A
 file secret is written for each attempt, mode 0600, under the attempt's tools directory beside the vaults, outside the
 clone, and removed first when the attempt is cleaned up. Checks, dependency preparation and the check of `main` never get secrets. The hub keeps
 the values in its database (and so in its backups and archives) and sends them only in a start or resume to a runner;
 no event, message, page, API answer or log line carries one, and runners keep them in no file but the secret files. A
-runner agent's brief names the secrets and says never to print, log, commit or message them. A project reset clears
+worker's brief names the secrets and says never to print, log, commit or message them. A project reset clears
 them.
 
 A task may name its `model` and its reasoning `effort` (`low`, `medium`, `high`, `xhigh`, `max`): in the web UI's New

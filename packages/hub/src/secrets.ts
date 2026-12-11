@@ -3,7 +3,7 @@
 // holds a value: events name the secret, and the lists give names, whether each is a file, and when and by whom it was
 // set. They live in a table of their own, project_secrets (db.ts SECRETS_TABLE), which nothing else reads: events and
 // the JSON of existing tables are all shown to people or agents somewhere. A project reset clears it.
-import { type AgentSecret, SECRET_MAX_COUNT, type SecretSummary } from '@agflow/core';
+import { type AgentSecret, type Attempt, SECRET_MAX_COUNT, type SecretSummary } from '@agflow/core';
 import { type HubContext, tx } from './context';
 import { badRequest, notFound } from './errors';
 
@@ -54,6 +54,19 @@ export function removeSecret(ctx: HubContext, name: string, actor: string): void
     if (removed.changes === 0) throw notFound(`secret ${name}`);
     emit({ type: 'project.secret_removed', actor, data: { name } });
   });
+}
+
+/**
+ * Whether an attempt's agent gets the secrets: a worker on a task, never the lead nor a review's agent. Neither holds
+ * the task's exclusive resources (`@game`, `@<service>`), so with the team token or the stand's keys either could play
+ * or act on the stand beside the task that holds them.
+ */
+export function takesSecrets(ctx: HubContext, attempt: Pick<Attempt, 'role' | 'taskId'>): boolean {
+  if (attempt.role !== 'worker' || attempt.taskId === null) return false;
+  const row = ctx.db
+    .query("SELECT json_extract(contract, '$.kind') AS kind FROM tasks WHERE id = $id")
+    .get({ id: attempt.taskId }) as { kind: string } | null;
+  return row !== null && row.kind !== 'review';
 }
 
 /** Every secret with its value, for a start or resume to a protocol-6 runner (toWireCommand) only. */

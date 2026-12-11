@@ -162,7 +162,12 @@ export const SecretInputSchema = z.strictObject({
   file: z.boolean().default(false),
 });
 
-const LevelModelsSchema = z.strictObject({ claude: ModelIdSchema.optional(), codex: ModelIdSchema.optional() });
+// Each vendor's field takes only its own models (scheduling.ts modelVendor): a claude-... id runs on Claude, any other
+// on Codex. A model in the other vendor's field would fail every start on that vendor.
+const LevelModelsSchema = z.strictObject({
+  claude: ModelIdSchema.refine((id) => id.startsWith('claude-'), 'a Claude model id starts with claude-').optional(),
+  codex: ModelIdSchema.refine((id) => !id.startsWith('claude-'), 'a claude-... model runs on Claude, not Codex').optional(),
+});
 
 /** PUT /api/project/agent-levels: the whole setting, as people give it on the Goal page. */
 export const AgentLevelsInputSchema = z.strictObject({

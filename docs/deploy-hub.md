@@ -104,6 +104,13 @@ secret, and their agents' briefs name no secrets. The database needs no schema c
 agent levels are `project.agent_levels_set` events. The values sit in the hub's database, so its backups and archives
 hold them: keep the backup folder as private as the database.
 
+### Upgrading to v0.4.0
+
+Deploy the hub first, then the runners. A v0.3.0 hub takes runner protocols up to 4, so a v0.4.0 runner (protocol 6)
+that reaches one exits and does not restart by itself: restart it once the hub is upgraded. To roll back the hub to
+v0.3.0, downgrade the runners too. Nothing in the database needs undoing: an older hub ignores `project_secrets` and
+the new events.
+
 ### Upgrading to v0.3.0
 
 v0.3.0 changes neither the database (schema version 4, as since v0.1.0) nor the runner protocol of v0.2.0. Deploy it
@@ -272,17 +279,21 @@ start:
 
 - **Secrets.** A game bot reads the server's address from `GAME_URL` and the team's token from `GAME_TOKEN`; give both
   to agents as project secrets, never in the spec, a goal or a standing rule. For ops, the stand's SSH keys and kubectl
-  configuration go the same way.
+  configuration go the same way. Workers on tasks get them; the lead and review agents do not.
 - **One player.** Two clients with the same game token fight each other. Every task that plays holds `@game` in its
   owned paths, and the dispatcher never runs two tasks that name the same `@` resource at once; a player frees it when
   it submits. People who try the bot by hand stop the player task first.
-- **Stages.** A game moves from training rounds on a test server to final rounds on a final server: before the finals,
-  change `GAME_URL` and tell the lead (a standing rule or a message), and set the deadline to the end of the finals.
-  During an ops hackathon the deadline is the end of the scoring window.
+- **Stages.** A game moves from training rounds on a test server to final rounds on a final server. Set the new
+  `GAME_URL` just before the final stage starts: an agent gets a secret's new value only at its next start or resume,
+  so a player that is already running keeps the old server. Put the restart in the final stage's note, which the lead
+  gets when the stage starts ([Enter a hackathon schedule](#enter-a-hackathon-schedule)): "restart the player task
+  (`replace_agent`) so it picks up GAME_URL". Set the deadline to the end of the finals. During an ops hackathon the
+  deadline is the end of the scoring window.
 - **Workers.** Keep the worker target at the cap: in ops, watch tasks and fixes run side by side, each holding the
   `@<service>` entries of what it may change; in a game, analysis and strategy tasks run beside the one player.
-- **Runners.** A lead on a runner of an older release plans ops work as kind `code`, since its bridge does not know kind
-  `ops`, so those tasks get reviews and the no-tests rule; update the runners with the hub.
+- **Runners.** Agents reach the game server or the stand only on runners with the open profile (`agflow runner setup
+  --preset hackathon`). A lead on a runner of an older release plans ops work as kind `code`, since its bridge does not
+  know kind `ops`, so those tasks get reviews and the no-tests rule; update the runners with the hub.
 
 ## Unattended operation
 
@@ -427,16 +438,17 @@ For DatsEscape, training rounds start on 11 December 2026 at 19:00 MSK, final ro
 and the deadline is 12 December at 20:00 MSK. Enter the offset explicitly (`+03:00` for MSK):
 
 ```bash
-agflow start --spec rules.md --repo acme/datsescape --stack python \
+agflow start --spec rules.md --repo acme/datsescape --format game --stack python \
   --starts '2026-12-11T19:00:00+03:00' \
   --stage '2026-12-11T19:00:00+03:00 Training rounds' \
-  --stage '2026-12-12T17:00:00+03:00 Final rounds: switch the bot to the final server' \
+  --stage '2026-12-12T17:00:00+03:00 Final rounds: restart the player task (replace_agent) so it picks up GAME_URL' \
   --deadline '2026-12-12T20:00:00+03:00'
 ```
 
 Or open **Goal → Timeline → Edit timeline** in the web UI. Enter the start and deadline, add the Training rounds
-and Final rounds stages, put `switch the bot to the final server` in the final stage's note, and save. Web inputs
-use the browser's local zone; in Moscow enter the times above. Elsewhere enter their local equivalents. The editor
+and Final rounds stages, put `restart the player task (replace_agent) so it picks up GAME_URL` in the final stage's
+note, and save. Web inputs use the browser's local zone; in Moscow enter the times above. Elsewhere enter their local
+equivalents. The editor
 sends ISO times with offsets through `PUT /api/project/timeline`; `GET /api/project/timeline` reads the schedule.
 The operator equivalents are `PUT /api/operator/timeline` and `GET /api/operator/timeline` in the table above.
 There are at most 12 stages, with one-line names of 1–60 characters and notes of up to 1,000 characters.

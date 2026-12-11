@@ -14,7 +14,7 @@ import { mintAgentToken } from './auth';
 import { type HubContext, afterCommit, tx } from './context';
 import type { Emit } from './events';
 import { hubEpoch } from './hub-state';
-import { secretsForAgents } from './secrets';
+import { secretsForAgents, takesSecrets } from './secrets';
 
 /**
  * A command as stored: start_attempt and resume_attempt carry no agent token and no secrets. toWireCommand mints a
@@ -170,7 +170,8 @@ export function pendingCommands(ctx: HubContext, runnerId: string, protocol: num
 /**
  * The command message for one send to a runner of the protocol. A start or resume gets a freshly minted token for its
  * attempt and fence; the tokens of earlier sends stay valid until the attempt ends or gets a new fence. To a runner of
- * protocol 6 or later it also carries the project's secrets as they are now, when there are any.
+ * protocol 6 or later it also carries the project's secrets as they are now, when there are any and the attempt takes
+ * them (takesSecrets).
  */
 export function toWireCommand(
   ctx: HubContext,
@@ -182,7 +183,7 @@ export function toWireCommand(
   if (stored.kind === 'start_attempt' || stored.kind === 'resume_attempt') {
     const attempt = getAttempt(ctx, row.attemptId as string);
     const agentToken = mintAgentToken(ctx, { id: attempt.id, agentId: attempt.agentId, fence: row.fence as Fence });
-    const secrets = protocol >= SPEC_LEVELS_PROTOCOL ? secretsForAgents(ctx) : [];
+    const secrets = protocol >= SPEC_LEVELS_PROTOCOL && takesSecrets(ctx, attempt) ? secretsForAgents(ctx) : [];
     const extra = secrets.length > 0 ? { agentToken, secrets } : { agentToken };
     command =
       stored.kind === 'start_attempt'

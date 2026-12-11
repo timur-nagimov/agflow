@@ -29,7 +29,7 @@ import { projectFormat } from './project-format';
 import { REVIEW, type ReviewTarget, reviewTarget, tasksUnderReview } from './review';
 import { findRunnerRow } from './runners';
 import { dispatchHold, loadLines, waitReasons, workerLoad } from './scheduler';
-import { listSecrets } from './secrets';
+import { listSecrets, takesSecrets } from './secrets';
 import { AUTO_ACCEPT, gapLines } from './submission-store';
 import { findTask, listTaskNotes, listTasks } from './task-store';
 import { clip, quotedWithin } from './text';
@@ -246,7 +246,8 @@ const SECRETS_SHOWN = 30;
 
 /**
  * The runner agent's line about the project's secrets, when it has some and the agent's runner puts them in its
- * environment (protocol 6); null otherwise, as for an older runner's agents. It names them, never a value.
+ * environment (protocol 6); null otherwise, as for an older runner's agents. It names them, never a value. Only the
+ * agents that take secrets (takesSecrets) get it.
  */
 function secretsLine(ctx: HubContext, agent: Agent): string | null {
   const runner = agent.runnerId === null ? null : findRunnerRow(ctx, agent.runnerId);
@@ -351,7 +352,7 @@ function runnerBrief(ctx: HubContext, agent: Agent, options: BriefOptions): stri
   const task = attempt?.taskId ? findTask(ctx, attempt.taskId) : null;
   const protocol = attempt?.runnerId ? (findRunnerRow(ctx, attempt.runnerId)?.protocol ?? null) : null;
   before.push(lead ? leadGuide(ctx, RUNNER_LEAD_GUIDE, protocol) : review ? RUNNER_REVIEW_GUIDE : workerGuide(RUNNER_WORKER_GUIDE, task));
-  const secrets = secretsLine(ctx, agent);
+  const secrets = attempt && takesSecrets(ctx, attempt) ? secretsLine(ctx, agent) : null;
   if (secrets) before.push(secrets);
   if (!lead) before.push(runnerTask(ctx, attempt, review));
   const successor = attempt !== null && isSuccessor(ctx, attempt);

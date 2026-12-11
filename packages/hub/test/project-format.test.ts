@@ -20,10 +20,11 @@ import { listMessages, sendMessage } from '../src/messages';
 import { setDeadline } from '../src/project';
 import { projectFormat, setProjectFormat } from '../src/project-format';
 import { resetProject } from '../src/reset';
+import { setSecret } from '../src/secrets';
 import { requestSubmission } from '../src/submissions';
 import { nudgeIdleLead, readySet, runTick, withWaitReason } from '../src/scheduler';
 import { getTask, heldPaths, listTasks, move, overlappingPathHolder, pathHolders } from '../src/task-store';
-import { claimTask, createTasks, submitTask } from '../src/tasks';
+import { cancelTask, claimTask, createTasks, submitTask } from '../src/tasks';
 import {
   type RunnerAttempt,
   addAgent,
@@ -46,11 +47,13 @@ function section(brief: string, heading: string): string {
 
 /**
  * A successor runner lead's brief on a busy board, as brief.test.ts builds it: the deployed settings, a short goal, a
- * deadline, four rules of about 500 characters, the longest lead handoff of a real run and a full situation report.
+ * deadline, four rules of about 500 characters, the longest lead handoff of a real run and a full situation report;
+ * and as many secrets as asked, which the lead's brief leaves out.
  */
-function busyLeadBrief(format: ProjectFormat): { brief: string; report: string } {
+function busyLeadBrief(format: ProjectFormat, secrets = 0): { brief: string; report: string } {
   const { ctx } = createTestContext({ autoAccept: true, autoMerge: true, review: true });
   setProjectFormat(ctx, format, 'user:alice');
+  for (let n = 0; n < secrets; n++) setSecret(ctx, { name: `GAME_SECRET_${n}`, value: 'v', file: n % 2 === 1 }, 'user:alice');
   const goal = (version: number) => `Build what SPEC.md describes. ${'g'.repeat(270 + version)}`;
   updateGoal(ctx, { text: goal(0), baseVersion: 0 }, 'user:alice');
   setDeadline(ctx, ctx.now() + 6 * 60 * 60_000, 'user:alice');
@@ -176,13 +179,16 @@ describe("the lead's guide per format", () => {
     const product = busyLeadBrief('product');
     const productRules = section(product.brief, '## Standing rules from people').length;
     for (const format of ['product', 'game', 'ops'] as const) {
-      const { brief, report } = busyLeadBrief(format);
-      expect([format, brief.length <= RUNNER_BRIEF_LIMIT]).toEqual([format, true]);
-      expect([format, brief.includes(`\n\n${report}\n\n## Messages`)]).toEqual([format, true]);
-      const rules = section(brief, '## Standing rules from people');
-      expect([format, rules.match(/Rule \d/g)]).toEqual([format, ['Rule 4', 'Rule 3']]);
-      // The rules get at least the room they get in a product's brief.
-      expect([format, rules.length >= productRules]).toEqual([format, true]);
+      for (const secrets of [0, 4]) {
+        const { brief, report } = busyLeadBrief(format, secrets);
+        const name = `${format}, ${secrets} secrets`;
+        expect([name, brief.length <= RUNNER_BRIEF_LIMIT]).toEqual([name, true]);
+        expect([name, brief.includes(`\n\n${report}\n\n## Messages`)]).toEqual([name, true]);
+        const rules = section(brief, '## Standing rules from people');
+        expect([name, rules.match(/Rule \d/g)]).toEqual([name, ['Rule 4', 'Rule 3']]);
+        // The rules get at least the room they get in a product's brief.
+        expect([name, rules.length >= productRules]).toEqual([name, true]);
+      }
     }
   });
 });
@@ -363,6 +369,31 @@ describe('exclusive resources and path holders', () => {
     // In flight, the player still holds it, with a slot free.
     expect(started()).toEqual([]);
     expect(reason()).toBe(`it waits for the resource @GAME, held by ${player.id}`);
+  });
+
+  test('a cancelled player holds @game, and only it, until its runner attempt ends', () => {
+    const { ctx } = createTestContext();
+    ctx.db.run('UPDATE project SET runner_leads = 0 WHERE id = 1');
+    addRunner(ctx);
+    addRunner(ctx);
+    const [player, next] = createTasks(
+      ctx,
+      [
+        newTask({ title: 'Play 1', priority: 1, ownedPaths: ['@game', 'src/bot/**'] }),
+        newTask({ title: 'Play 2', priority: 2, ownedPaths: ['@game'] }),
+      ],
+      'user:alice',
+    ) as [Task, Task];
+    const [attempt] = runTick(ctx).started;
+    if (attempt?.taskId !== player.id) throw new Error('the player did not start');
+    cancelTask(ctx, player.id, 'a new strategy', 'user:alice');
+    expect(getTask(ctx, player.id).status).toBe('cancelled');
+    // Its agent may play on until its runner stops it: the next player waits for that.
+    expect(pathHolders(ctx)).toEqual([{ id: player.id, ownedPaths: ['@game'] }]);
+    expect(runTick(ctx).started).toEqual([]);
+    updateAttempt(ctx, attempt.id, { status: 'ended', endReason: 'stopped', endedAt: ctx.now() });
+    expect(pathHolders(ctx)).toEqual([]);
+    expect(runTick(ctx).started.map((started) => started.taskId)).toEqual([next.id]);
   });
 
   test('a task holds its @ resources only while its agent may use them, and its files until its work is in', () => {

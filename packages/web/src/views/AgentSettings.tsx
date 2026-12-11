@@ -31,7 +31,10 @@ function cleaned(levels: AgentLevels): AgentLevels {
 }
 
 export function AgentLevelsCard() {
-  const loaded = useData(() => api.agentLevels(), [], { relevant: (event) => event.type === 'project.agent_levels_set' });
+  // A project reset clears the setting too, so the draft follows it rather than saving the old project's levels.
+  const loaded = useData(() => api.agentLevels(), [], {
+    relevant: (event) => event.type === 'project.agent_levels_set' || event.type === 'project.reset',
+  });
   const [draft, setDraft] = useState<AgentLevels | null>(null);
   const action = useAction();
   useEffect(() => {
@@ -123,7 +126,9 @@ export function TaskLevelFields(props: {
 }
 
 export function SecretsCard() {
-  const secrets = useData(() => api.secrets(), [], { relevant: (event) => event.type.startsWith('project.secret_') });
+  const secrets = useData(() => api.secrets(), [], {
+    relevant: (event) => event.type.startsWith('project.secret_') || event.type === 'project.reset',
+  });
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
   const [file, setFile] = useState(false);
@@ -141,8 +146,9 @@ export function SecretsCard() {
   return (
     <Section title="Secrets">
       <p className="hint">
-        Runner agents get each secret as an environment variable; a file secret's variable holds the path of a private
-        file with the value (KUBECONFIG, keys). The hub never shows a value again. Runners before agflow 0.4 get none.
+        Runner workers on tasks get each secret as an environment variable (the lead and reviewers do not); a file
+        secret's variable holds the path of a private file with the value (KUBECONFIG, keys). The hub never shows a
+        value again. Runners before agflow 0.4 get none.
       </p>
       {secrets.data && secrets.data.length > 0 ? (
         <ul className="secret-list">
