@@ -21,8 +21,8 @@ import { setDeadline } from '../src/project';
 import { projectFormat, setProjectFormat } from '../src/project-format';
 import { resetProject } from '../src/reset';
 import { requestSubmission } from '../src/submissions';
-import { nudgeIdleLead, readySet } from '../src/scheduler';
-import { getTask, heldPaths, listTasks, move, overlappingPathHolder } from '../src/task-store';
+import { nudgeIdleLead, readySet, runTick, withWaitReason } from '../src/scheduler';
+import { getTask, heldPaths, listTasks, move, overlappingPathHolder, pathHolders } from '../src/task-store';
 import { claimTask, createTasks, submitTask } from '../src/tasks';
 import {
   type RunnerAttempt,
@@ -339,6 +339,32 @@ describe('the idle nudge per format', () => {
 });
 
 describe('exclusive resources and path holders', () => {
+  test('in a game, two tasks that name @game never run together, while tasks whose files overlap do', () => {
+    const { ctx } = createTestContext();
+    ctx.db.run('UPDATE project SET runner_leads = 0 WHERE id = 1');
+    setProjectFormat(ctx, 'game', 'user:alice');
+    addRunner(ctx);
+    addRunner(ctx);
+    const [player, next, strategy, tuning] = createTasks(
+      ctx,
+      [
+        newTask({ title: 'Play 1', priority: 1, ownedPaths: ['@game', 'src/bot/**'] }),
+        newTask({ title: 'Play 2', priority: 2, ownedPaths: ['@GAME', 'logs/**'] }),
+        newTask({ title: 'Strategy', priority: 3, ownedPaths: ['src/bot/strategy.ts'] }),
+        newTask({ title: 'Tuning', priority: 4, ownedPaths: ['src/bot/strategy.ts', 'src/bot/params.ts'] }),
+      ],
+      'user:alice',
+    ) as [Task, Task, Task, Task];
+    // Four slots: the player first, then the two whose files overlap its own and each other's; never the second player.
+    const started = () => runTick(ctx).started.map((attempt) => attempt.taskId);
+    expect(started()).toEqual([player.id, strategy.id, tuning.id]);
+    const reason = () => withWaitReason(ctx, getTask(ctx, next.id)).waitReason;
+    expect(reason()).toBe(`it waits for the resource @GAME, held by ${player.id}`);
+    // In flight, the player still holds it, with a slot free.
+    expect(started()).toEqual([]);
+    expect(reason()).toBe(`it waits for the resource @GAME, held by ${player.id}`);
+  });
+
   test('a task holds its @ resources only while its agent may use them, and its files until its work is in', () => {
     const held = (status: TaskStatus, blockedKind: BlockedKind | null = null, autoMerge = false) =>
       heldPaths({ status, blockedKind, ownedPaths: ['@game', 'src/bot/**'] }, autoMerge);
@@ -371,8 +397,9 @@ describe('exclusive resources and path holders', () => {
     expect(getTask(ctx, player.id).status).toBe('submitted');
     expect(overlappingPathHolder(ctx, next)).toBeNull();
     expect(readySet(ctx).map((task) => task.id)).toContain(next.id);
-    // Its files stay held until the work is in.
+    // Its files stay held until the work is in; an overlap of files only puts a task last (dispatch), it keeps it ready.
     expect(overlappingPathHolder(ctx, bot)?.id).toBe(player.id);
-    expect(readySet(ctx).map((task) => task.id)).not.toContain(bot.id);
+    expect(pathHolders(ctx)).toEqual([{ id: player.id, ownedPaths: ['src/bot/**'] }]);
+    expect(readySet(ctx).map((task) => task.id)).toContain(bot.id);
   });
 });

@@ -12,6 +12,7 @@ import {
   isDone,
   isExclusiveResource,
   pathsOverlap,
+  sharedResource,
 } from '@agflow/core';
 import type { HubContext } from './context';
 import type { Emit } from './events';
@@ -370,4 +371,27 @@ export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | '
       (other) => other.id !== task.id && pathsOverlap(task.ownedPaths, heldPaths(other, autoMerge)),
     ) ?? null
   );
+}
+
+/** The tasks that hold paths now, each with the paths it holds (heldPaths). */
+export function pathHolders(ctx: HubContext): Pick<Task, 'id' | 'ownedPaths'>[] {
+  const autoMerge = ctx.config.autoMerge === true;
+  return listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] })
+    .map((task) => ({ id: task.id, ownedPaths: heldPaths(task, autoMerge) }))
+    .filter((holder) => holder.ownedPaths.length > 0);
+}
+
+/**
+ * Another task that holds (heldPaths) an exclusive resource (an "@" entry) the given task names too, with the
+ * resource; or null. Unlike overlapping files, which dispatch only puts last, a shared resource always waits.
+ */
+export function resourceHolder(
+  ctx: HubContext,
+  task: Pick<Task, 'id' | 'ownedPaths'>,
+): { holder: Pick<Task, 'id' | 'ownedPaths'>; resource: string } | null {
+  for (const holder of pathHolders(ctx)) {
+    const resource = holder.id === task.id ? null : sharedResource(task.ownedPaths, holder.ownedPaths);
+    if (resource !== null) return { holder, resource };
+  }
+  return null;
 }

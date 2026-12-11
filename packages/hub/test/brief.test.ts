@@ -841,7 +841,8 @@ describe('never idle: the guides, the goal and the situation report', () => {
       'kind curation: only such tasks may change AGENTS.md',
       'interface contracts (API shapes, data models, file layout)',
       // The idle nudge counts the same: every worker slot, busy or free.
-      'Keep as many ready, independent tasks as there are worker slots, busy or free.',
+      'Keep as many ready, independent tasks as there are worker slots, busy or free; tasks waiting on dependencies ' +
+        'or a resource fill none.',
       'well under an hour of agent work',
       'owned paths that include their tests',
       'one owner',
@@ -873,11 +874,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
     expect(live).toEndWith(`\n${LEAD_LEVELS_LINE}`);
     expect(runner).toEndWith(`\n${LEAD_LEVELS_LINE}`);
     expect(runner).toContain(live.slice('## Your duties as lead\n'.length, -LEAD_LEVELS_LINE.length));
-    // Ready tasks get every free slot without it; a lower target it sets stays until it raises it again.
+    // Ready tasks get every free slot without it, and it cannot lower the target: only people do.
     expect(runner).toContain(
-      "Ready tasks already get every free worker slot, up to the project's cap; `request_agents` sets a lower target, " +
-        'which stays until you call it again with a higher count (up to the cap).',
+      'Ready tasks get every free worker slot up to the cap; `request_agents` can raise a target people ' +
+        'lowered, never lower it.',
     );
+    expect(runner).toContain('tasks waiting on dependencies or a resource fill none.');
     expect(runner).not.toContain('Ask for more runner agents');
     expect(runner).toContain(
       '- Between wake-ups you wait; each wake-up brings your messages, after a situation report.',
@@ -1107,12 +1109,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
     // R-1 has two slots: the runner worker that came with the lead takes one.
     const lead = addRunnerLead(ctx);
     const by = `agent:${lead.agent.id}`;
-    const [parser] = createTasks(ctx, [newTask({ title: 'Parser', ownedPaths: ['src/parser/**'] })], by);
+    const [parser] = createTasks(ctx, [newTask({ title: 'Parser', ownedPaths: ['src/parser/**', '@parser-db'] })], by);
     claimTask(ctx, parser?.id as string, addAgent(ctx, 'bob'));
     const [lexer, settings, ...pages] = createTasks(
       ctx,
       [
-        newTask({ title: 'Lexer', ownedPaths: ['src/parser/lexer.ts'] }),
+        newTask({ title: 'Lexer', ownedPaths: ['src/lexer/**', '@parser-db'] }),
         newTask({ title: 'Settings', ownedPaths: ['.claude/settings.json'] }),
         ...Array.from({ length: 10 }, (_, n) => newTask({ title: `Page ${n}`, ownedPaths: [`src/page${n}/**`] })),
       ],
@@ -1124,12 +1126,12 @@ describe('never idle: the guides, the goal and the situation report', () => {
     expect(started.map((attempt) => attempt.taskId)).toEqual([pages[0]?.id]);
     const full = waiting.get(pages[1]?.id as string);
     const report = situationReport(ctx);
-    // The lexer waits for the parser's paths; seven pages share one reason; the task left to live chats is in its own
-    // lines.
+    // The lexer waits for the resource the parser holds; seven pages share one reason; the task left to live chats is
+    // in its own lines.
     expect(report).toContain(
       [
         'Ready, cannot start now:',
-        `- ${lexer?.id}: its owned paths overlap those of ${parser?.id}`,
+        `- ${lexer?.id}: it waits for the resource @parser-db, held by ${parser?.id}`,
         `- ${pages.slice(1, 8).map((page) => page.id).join(', ')}: ${full}`,
         'and 2 more.',
       ].join('\n'),

@@ -560,7 +560,7 @@ describe('parking a task while main fails', () => {
     expect(told(ctx, 'lead')[0]?.body).toContain('cannot be done as specified');
   });
 
-  test("the lead's report and the idle nudge name the parked task, and the nudge counts it as dispatchable", () => {
+  test("the lead's report and the idle nudge name the parked task, which fills no slot for the nudge", () => {
     const { ctx, clock, fix, worker } = waiting();
     // A runner lead holds the seat, its runner worker on a task of its own, and the goal is set.
     addRunnerLead(ctx);
@@ -573,21 +573,14 @@ describe('parking a task while main fails', () => {
     const report = situationReport(ctx);
     expect(report).toContain('Ready tasks: 2, 1 of them dispatchable now.');
     expect(report).toContain(`Accepted, not merged: 0.\n${line}\n`);
-    // Two worker slots, the running one and a free one: the fix task and the parked task, which takes a slot by itself
-    // once main passes, are as many. No nudge.
+    // Two worker slots, the running one and a free one. The fix task alone can start: the parked task fills no slot
+    // until main passes, so the nudge goes out, and names the parked task on its line.
     tx(ctx, () => setWorkerTarget(ctx, 2));
     expect(workerLoad(ctx)).toMatchObject({ running: 1, freeSlots: 1, ready: 2, dispatchable: 1 });
     expect(nudgeIdleLead(ctx)).toBeNull();
     clock.advance(ctx.config.idleNudgeMs);
-    expect(nudgeIdleLead(ctx)).toBeNull();
-    // A third worker slot has no task behind it: the nudge goes out, and names the parked task.
-    tx(ctx, () => setWorkerTarget(ctx, 3));
-    expect(nudgeIdleLead(ctx)).toBeNull();
-    clock.advance(ctx.config.idleNudgeMs);
     const nudge = nudgeIdleLead(ctx)?.body ?? '';
-    expect(nudge).toStartWith(
-      'Only 1 ready task(s) are dispatchable and 1 parked, fewer than the 3 worker slot(s) (1 running, 2 free).',
-    );
+    expect(nudge).toStartWith('Only 1 ready task(s) are dispatchable, fewer than the 2 worker slot(s) (1 running, 1 free).');
     expect(nudge).toContain(`\n${line}\n`);
   });
 

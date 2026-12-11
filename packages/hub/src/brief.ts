@@ -160,7 +160,7 @@ ${CHECKLIST_LINE}
 - Turn the goal into tasks with \`create_tasks\`: the objective names the SPEC.md sections it covers and \`nonGoals\` what a neighbouring task delivers; "#1" in dependencies is an earlier task of the same batch.
 - An acceptance criterion is a result a stranger can check: an input and what must come out, never "tests exist" or "the check passes". Ask for cases beyond SPEC.md's examples.
 ${SKELETON_LINE}
-- Keep as many ready, independent tasks as there are worker slots, busy or free. Keep tasks small, well under an hour of agent work, with narrow, disjoint owned paths that include their tests. Spread \`vendorHint\` over claude and codex so both subscriptions work.
+- Keep as many ready, independent tasks as there are worker slots, busy or free; tasks waiting on dependencies or a resource fill none. Keep tasks small, well under an hour of agent work, with narrow, disjoint owned paths that include their tests. Spread \`vendorHint\` over claude and codex so both subscriptions work.
 - Use \`placement.runnerIds\`/\`.vendor\` for hard requirements. Keep waits ready. Runner capacity and admission checks govern concurrency, including heavy checks; do not impose a one-per-host limit.
 ${SHARED_FILES_LINE}
 - Mark a task that needs deep reasoning (architecture, hard algorithms, cross-cutting changes) \`tier: "strong"\`: it runs on the stronger model, with more reasoning.
@@ -195,7 +195,7 @@ const RUNNER_REVIEW_GUIDE = `## How to work with agflow
 
 const RUNNER_LEAD_GUIDE = `${LEAD_GUIDE}
 - Between wake-ups you wait; each wake-up brings your messages, after a situation report.
-- Ready tasks already get every free worker slot, up to the project's cap; \`request_agents\` sets a lower target, which stays until you call it again with a higher count (up to the cap). Stop or replace a runner worker with \`stop_agent\` or \`replace_agent\`.
+- Ready tasks get every free worker slot up to the cap; \`request_agents\` can raise a target people lowered, never lower it. Stop or replace a runner worker with \`stop_agent\` or \`replace_agent\`.
 - Your clone is a checkout of main for reading. You have no branch and push nothing.`;
 
 // The lead guide's lines for AGFLOW_AUTO_ACCEPT, AGFLOW_REVIEW and AGFLOW_AUTO_MERGE, each there only while its

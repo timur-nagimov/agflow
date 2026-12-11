@@ -77,8 +77,17 @@ export function isExclusiveResource(entry: string): boolean {
   return entry.startsWith('@');
 }
 
-/** The exclusive resources two lists of owned paths both name, case-insensitively; none for two lists of files. */
-export function sharedResources(a: readonly string[], b: readonly string[]): string[] {
+/**
+ * The first exclusive resource both lists of owned paths name, compared by its whole name ignoring case, or null; none
+ * for two lists of files.
+ */
+export function sharedResource(a: readonly string[], b: readonly string[]): string | null {
   const names = new Set(b.filter(isExclusiveResource).map((entry) => entry.toLowerCase()));
-  return a.filter((entry) => isExclusiveResource(entry) && names.has(entry.toLowerCase()));
+  return a.find((entry) => isExclusiveResource(entry) && names.has(entry.toLowerCase())) ?? null;
+}
+
+/** Whether two owned-path lists share files: pathsOverlap over their entries that are not exclusive resources. */
+export function filesOverlap(a: readonly string[], b: readonly string[]): boolean {
+  const files = (entries: readonly string[]) => entries.filter((entry) => !isExclusiveResource(entry));
+  return pathsOverlap(files(a), files(b));
 }

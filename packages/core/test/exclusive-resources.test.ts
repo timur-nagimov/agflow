@@ -9,7 +9,7 @@ import {
   pathsOverlap,
   restoreSet,
   runnerForbiddenPaths,
-  sharedResources,
+  sharedResource,
 } from '../src/index';
 
 const task = (ownedPaths: string[], createdBy = 'user:alice') => ({ ownedPaths, kind: 'code' as const, createdBy });
@@ -56,8 +56,8 @@ describe('exclusive resources (@ owned paths)', () => {
     }
     // Files still overlap as before.
     expect(pathsOverlap(['@game', 'src/**'], ['src/bot/**'])).toBe(true);
-    expect(sharedResources(['@game', 'src/**'], ['@GAME', '@payments'])).toEqual(['@game']);
-    expect(sharedResources(['@game'], ['@game-2', 'src/**'])).toEqual([]);
+    expect(sharedResource(['@game', 'src/**'], ['@GAME', '@payments'])).toBe('@game');
+    expect(sharedResource(['@game'], ['@game-2', 'src/**'])).toBeNull();
   });
 
   test('the ops kind and the reset format are part of the schemas', () => {

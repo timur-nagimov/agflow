@@ -7,6 +7,7 @@ import { recordResult } from '@agflow/hub/src/commands';
 import { requestSubmission } from '@agflow/hub/src/submissions';
 import { tx } from '@agflow/hub/src/context';
 import { updateGoal } from '@agflow/hub/src/goal';
+import { setWorkerTarget } from '@agflow/hub/src/project';
 import { onPrepared } from '@agflow/hub/src/prepare';
 import { tasksUnderReview } from '@agflow/hub/src/review';
 import { runningWorkers } from '@agflow/hub/src/scheduler';
@@ -537,13 +538,19 @@ describe('lead tools', () => {
     const first = runnerAgent(hub);
     const second = runnerAgent(hub);
     const bridge = await bridgeFor(lead);
-    const staffing = await bridge.call('request_agents', { count: 3, reason: 'three ready tasks' });
+    // A person lowered the target; the lead may raise it.
+    tx(hub.ctx, () => setWorkerTarget(hub.ctx, 2));
+    const staffing = await bridge.call('request_agents', { count: 3, vendor: 'codex', reason: 'three ready tasks' });
     // Three run: the two workers, and the one addRunnerLead started to get a runner for the lead.
     expect(runningWorkers(hub.ctx)).toBe(3);
-    expect(staffing).toEqual({ text: 'The target is 3 runner worker(s); 3 running now.', isError: false });
-    expect(await bridge.call('request_agents', { count: 2, vendor: 'codex', reason: 'Codex for the parser work' })).toEqual({
-      text: 'The target is 2 runner worker(s); 3 running now. New workers prefer codex for the next hour.',
+    expect(staffing).toEqual({
+      text: 'The target is 3 runner worker(s); 3 running now. New workers prefer codex for the next hour.',
       isError: false,
+    });
+    // It may not lower it: only people do.
+    expect(await bridge.call('request_agents', { count: 2, reason: 'fewer' })).toEqual({
+      text: 'agflow hub: the worker target stays at 3: agflow keeps every slot busy; only people lower it',
+      isError: true,
     });
     // The bridge offers no hold, and drops one a lead passes anyway: only a person holds a task.
     const stopped = await bridge.call('stop_agent', { agent_id: first.agent.id, reason: 'wrong approach', hold: true });

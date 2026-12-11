@@ -349,8 +349,8 @@ after a change. The details are in the
   agent whose check fails hears which task fixes `main`, and when the failure is not from its change it calls
   `declare_blocked`: agflow then parks the task instead of blocking it. The attempt is replaced, which counts no
   failure, asks for a handoff note and tells nobody, and the task waits, ready, with the board saying why, until
-  `main`'s check passes, or 45 minutes at most. The lead's situation report names the parked tasks, and the idle
-  nudge counts them as dispatchable. An agent that stalls while its last submission failed this way is parked the
+  `main`'s check passes, or 45 minutes at most. The lead's situation report and the idle nudge name the parked
+  tasks, which fill no slot for the nudge. An agent that stalls while its last submission failed this way is parked the
   same way. A pass afterwards tells people and the lead, and cancels the fix task if nobody has started it.
   The Load page shows where the check of `main` passed, or since when it fails. Only runners of this release
   (runner protocol 4) that can prepare dependencies, as `agflow runner status` shows, check `main`, so deploy the hub
@@ -389,17 +389,21 @@ Two more settings are on by default:
 
 - **The idle nudge, `AGFLOW_IDLE_NUDGE_SECONDS` (60) and `AGFLOW_IDLE_NUDGE_MINUTES` (5).** Removes: a person noticing
   that workers sit idle and telling the lead to plan more. While a runner lead holds the seat and the dispatchable
-  ready tasks (those the scheduler may start once a worker slot is free; a task parked for a failing `main` counts as
-  one) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
+  ready tasks (those the scheduler may start now, or at full load those a runner could take as its slots free; a task
+  parked for a failing `main` counts as none) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
   the lead one message: the worker slots, the ready, parked, blocked, submitted and accepted tasks, each account's
   quota, the time left to the deadline, and what to plan next (the spec until it is covered, then the requirements
   `docs/STATUS.md` does not show working, the demo check's defects and the gaps agents named, missing tests, demo
-  polish and new features, and only fixes in the last hour). So a lead whose every slot is busy hears too, before the
-  work runs out; its situation report says why ready tasks wait (a path overlap, quota, a full runner, no free slot)
-  and names the parked ones. No other follows for `AGFLOW_IDLE_NUDGE_MINUTES`; the event `lead.idle_nudged` records
+  polish and new features, and only fixes in the last hour). Tasks waiting on dependencies or on a resource (an `@`
+  owned path another task holds) fill no slot, so the nudge asks for work that can start now: independent features,
+  tests, research, improvements of finished work. So a lead whose every slot is busy hears too, before the work runs
+  out; its situation report says why ready tasks wait (a resource, quota, a full runner, no free slot) and names the
+  parked ones. Overlapping owned files hold no task back: they only start after the tasks without an overlap, and the
+  Load page's Why slots idle groups the waits by kind. No other follows for `AGFLOW_IDLE_NUDGE_MINUTES`; the event `lead.idle_nudged` records
   each one. None goes out before the goal is set, while worker dispatch is held (a paused project, the churn guard),
   or once the deadline has passed, and `AGFLOW_IDLE_NUDGE_MINUTES=0` turns it off. Risk: the lead keeps adding work
-  until the deadline, so the subscriptions stay in use; pause the project, or set a lower worker target, to stop it.
+  until the deadline, so the subscriptions stay in use; pause the project, or set a lower worker target on the Load
+  page, to stop it. The lead cannot lower the target itself: `request_agents` only raises or clears it.
 - **The demo check, `AGFLOW_DEMO_CHECK_EVERY` (5).** Removes: a person trying the product by hand from time to time.
   After every N tasks merged, the hub creates one demo-check task, created by `system`, unless one is still open.
   Without `AGFLOW_AUTO_MERGE=1`, accepted tasks count until something marks a task merged. Its agent starts the
@@ -482,7 +486,8 @@ AGFLOW_APPROVAL_MINUTES=5
 ```
 
 - `AGFLOW_MAX_WORKERS=20`: room for every runner slot, 6 on each Mac with `--preset hackathon` and 8 on the VM
-  ([linux-runner.md](linux-runner.md)).
+  ([linux-runner.md](linux-runner.md)). The scheduler fills them all; only a person lowers the worker target, on the
+  Load page, and **Use every slot** there clears it again.
 - `AGFLOW_QUOTA_WAIT_MINUTES=5`: a worker whose account ran out waits for its reset only when it comes within 5
   minutes, not 45; otherwise another account takes over its task.
 - `AGFLOW_LEAD_ROTATE_WAKEUPS=100`: twenty workers wake the lead often, and at 20 wake-ups it would keep starting over

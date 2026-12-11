@@ -1,15 +1,19 @@
 // GET /api/load: how busy each account and the project are, for people watching a run. The accounts are read with
 // core's placement rules over the placement snapshot, so a row says what placement would do now. The project's workers,
 // slots and task counts are the scheduler's (workerLoad, runnerSlots), the same the lead's report and the idle nudge
-// read; the free slot minutes come from the scheduler's samples, which it keeps in memory. main's state is its check's
-// (main-check.ts).
+// read; the free slot minutes and the ready tasks' wait reasons come from the scheduler's memory. main's state is its
+// check's (main-check.ts).
 import {
   type AccountLoad,
   type HubLoad,
   type ProjectLoad,
+  type RunnerLoad,
+  type Task,
   type TaskStatus,
   type Vendor,
+  type WaitGroup,
   candidateRunners,
+  groupWaits,
   reportHolds,
   usableVendors,
   utilization,
@@ -19,7 +23,7 @@ import { mainHealth } from './main-check';
 import { placementSnapshot } from './placement';
 import { getProject } from './project';
 import { TAKES_SLOT_SQL, findRunnerRows, runnerInfo } from './runners';
-import { ACCEPTED_NOT_MERGED, SUBMITTED, idleSlotMinutes, runnerSlots, workerLoad } from './scheduler';
+import { ACCEPTED_NOT_MERGED, SUBMITTED, idleSlotMinutes, runnerSlots, waitReasons, workerLoad } from './scheduler';
 import { listTasks } from './task-store';
 
 const HOUR = 60 * 60_000;
@@ -99,6 +103,37 @@ function accountLoads(ctx: HubContext): AccountLoad[] {
   return [...rows.values()];
 }
 
+/**
+ * Each runner that is not retired, in id order: its slots, the ones workers take (TAKES_SLOT_SQL), and 'ok' when it can
+ * take a worker now, or the runner's refusal (candidateRunners), or, with none, its first vendor's (usableVendors).
+ */
+function runnerLoads(ctx: HubContext): RunnerLoad[] {
+  const snapshot = placementSnapshot(ctx);
+  const refusals = new Map(candidateRunners(snapshot).refused.map((one) => [one.runnerId, one.refusal]));
+  return snapshot.runners.map((runner) => {
+    const vendors = usableVendors(snapshot, runner);
+    const vendorRefusal = vendors.usable.length === 0 ? (vendors.refused[0]?.refusal ?? 'not_ready') : null;
+    return {
+      id: runner.id,
+      owner: runner.owner,
+      capacity: runner.capacity,
+      busy: runner.openAttempts,
+      state: refusals.get(runner.id) ?? vendorRefusal ?? 'ok',
+    };
+  });
+}
+
+/**
+ * Why work does not fill the slots, by kind (core's groupWaits): the wait reason of each task still ready from the
+ * scheduler's last tick (waitReasons), and each task blocked on dependencies.
+ */
+function waitGroups(ctx: HubContext, tasks: readonly Pick<Task, 'id' | 'status' | 'blockedKind'>[]): WaitGroup[] {
+  const ready = new Set(tasks.filter((task) => task.status === 'ready').map((task) => task.id));
+  const waits = [...waitReasons(ctx)].filter(([taskId]) => ready.has(taskId));
+  const deps = tasks.filter((task) => task.status === 'blocked' && task.blockedKind === 'deps');
+  return groupWaits([...waits, ...deps.map((task) => [task.id, 'it waits for its dependencies'] as const)]);
+}
+
 /** The time of the task's latest acceptance, from its events. */
 function acceptedAt(ctx: HubContext, taskId: string): number | null {
   const row = ctx.db
@@ -144,6 +179,8 @@ function projectLoad(ctx: HubContext): ProjectLoad {
     },
     deadline: { at: deadlineAt, leftMs: deadlineAt === null ? null : deadlineAt - now },
     main: mainHealth(ctx),
+    runners: runnerLoads(ctx),
+    waits: waitGroups(ctx, tasks),
   };
 }
 
