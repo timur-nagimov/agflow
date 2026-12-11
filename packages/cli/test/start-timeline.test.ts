@@ -30,6 +30,9 @@ describe('start timeline parsing', () => {
     });
     expect(parseStage('+2h Training rounds', NOW)).toEqual({ at: '2026-12-11T18:00:00.000Z', name: 'Training rounds', note: null });
     expect(parseStage('+30m Final: endpoint: /play', NOW)).toEqual({ at: '2026-12-11T16:30:00.000Z', name: 'Final', note: 'endpoint: /play' });
+    expect(parseStage('+1h Freeze 09:00: stop merging', NOW)).toMatchObject({ name: 'Freeze 09:00', note: 'stop merging' });
+    expect(parseStage('+1h Round:2 warmup', NOW)).toMatchObject({ name: 'Round:2 warmup', note: null });
+    expect(parseStage('+1h Final:', NOW)).toMatchObject({ name: 'Final', note: null });
     for (const bad of ['', '+2h', 'tomorrow Final', '+2h : note', '+2h Final\nrounds', `+2h ${'x'.repeat(61)}`, `+2h Final: ${'x'.repeat(1001)}`]) {
       expect(() => parseStage(bad, NOW)).toThrow(UsageError);
     }

@@ -403,8 +403,8 @@ There are at most 12 stages, with one-line names of 1–60 characters and notes 
 Every page's header shows the stage, the time to the next stage and deadline, and a progress bar; without a deadline
 it is hidden. Load shows every stage and note. The lead's situation report and idle nudge include the stages and
 remaining time. At each stage the hub tells people and the lead its name, time and note once, even across restarts.
-It does not announce stages already past when entered. Changing a stage's time or name makes a new stage; a note-only
-edit does not repeat it. Reset clears the stages and defaults the start to the reset's time. `--starts` and `--stage`
+It announces only stages the timeline held when their time came: a stage entered, re-added or moved back after its
+time stays silent. Changing a stage's time or name makes a new stage; a note-only edit does not repeat it. Reset clears the stages and defaults the start to the reset's time. `--starts` and `--stage`
 also accept `+Nh` / `+Nm` from now, just as `--deadline` does.
 
 ### At the deadline

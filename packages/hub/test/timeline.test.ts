@@ -116,16 +116,36 @@ describe('stage duty', () => {
     fresh.db.close();
   });
 
-  test('past and exactly-now stages stay silent, including after note edits and removal/re-addition', () => {
+  test('a past stage stays silent after note edits and removal/re-addition; one at exactly the set time fires', () => {
     const { ctx, clock } = createTestContext();
     const stages = [{ at: iso(ctx.now() - 1), name: 'Past' }, { at: iso(ctx.now()), name: 'Now' }];
     setTimeline(ctx, { ...empty, stages }, actor);
     clock.advance(HOUR);
     setTimeline(ctx, { ...empty, stages: stages.map((stage) => ({ ...stage, note: 'New note' })) }, actor);
-    expect(startStages(ctx)).toBe(0);
+    expect(startStages(ctx)).toBe(1);
+    expect(events(ctx, 'project.stage_started').map((event) => event.data.name)).toEqual(['Now']);
     setTimeline(ctx, empty, actor);
     setTimeline(ctx, { ...empty, stages }, actor);
     expect(startStages(ctx)).toBe(0);
+  });
+
+  test('a stage deleted or moved away before its time and put back after it stays silent', () => {
+    const { ctx, clock } = createTestContext();
+    const final = { at: iso(ctx.now() + HOUR), name: 'Final' };
+    setTimeline(ctx, { ...empty, stages: [final] }, actor);
+    clock.advance(HOUR / 2);
+    setTimeline(ctx, empty, actor);
+    clock.advance(HOUR);
+    setTimeline(ctx, { ...empty, stages: [final] }, actor);
+    expect(startStages(ctx)).toBe(0);
+    const semi = { at: iso(ctx.now() + HOUR), name: 'Semi' };
+    setTimeline(ctx, { ...empty, stages: [final, semi] }, actor);
+    clock.advance(HOUR / 2);
+    setTimeline(ctx, { ...empty, stages: [final, { ...semi, at: iso(ctx.now() + 2 * HOUR) }] }, actor);
+    clock.advance(HOUR);
+    setTimeline(ctx, { ...empty, stages: [final, semi] }, actor);
+    expect(startStages(ctx)).toBe(0);
+    expect([events(ctx, 'project.stage_started'), listMessages(ctx, { target: 'lead' })]).toEqual([[], []]);
   });
 
   test('a note edit before or after firing does not fire again; an edited time or name fires anew', () => {
@@ -201,5 +221,15 @@ describe('timeline report', () => {
     expect(loadLines(ctx, workerLoad(ctx)).slice(-2)).toEqual(timelineLines(ctx, ctx.now()));
     clock.advance(HOUR);
     expect(timelineLines(ctx, ctx.now())[0]).toBe('Stage: Final since 2026-10-26 15:00 UTC (0 min ago).');
+  });
+
+  test('after the start and before the first stage, the report says when it started', () => {
+    const { ctx } = createTestContext();
+    const now = ctx.now();
+    setTimeline(ctx, { startsAt: iso(now - HOUR), deadline: iso(now + 6 * HOUR), stages: [{ at: iso(now + 5 * HOUR), name: 'Freeze' }] }, actor);
+    expect(timelineLines(ctx, now - 2 * HOUR)[0]).toBe('Stage: not started; next: Freeze at 2026-10-26 17:00 UTC, in 7 h 0 min.');
+    expect(timelineLines(ctx, now)[0]).toBe(
+      'Stage: started at 2026-10-26 11:00 UTC (1 h 0 min ago); next: Freeze at 2026-10-26 17:00 UTC, in 5 h 0 min.',
+    );
   });
 });

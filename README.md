@@ -194,8 +194,8 @@ agflow start --spec brief.pdf --spec https://example.com/rules.html --repo acme/
   start, stages and deadline on the Goal page; every page's header shows the current stage, the time to the next one
   and to the deadline, with a progress bar (none without a deadline), and Load shows the whole timeline. When a stage
   starts, people and the lead get one message with its name, time and note, so the note is where to write what must
-  happen then; a stage already past when it is entered stays silent. The lead's report shows the current and next
-  stage.
+  happen then; a stage entered, re-added or moved back after its time stays silent. The lead's report shows the
+  current and next stage.
   See [Enter a hackathon schedule](docs/deploy-hub.md#enter-a-hackathon-schedule).
 - **A project with tasks.** Before it changes anything, `agflow start` asks
   `This replaces the hub's project <name> (<n> tasks); its database is archived. Continue? [y/N]`. Without a

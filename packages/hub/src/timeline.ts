@@ -41,7 +41,10 @@ export function setTimeline(ctx: HubContext, input: TimelineInput, actor: string
   });
 }
 
-/** Announces each due stage once per (time, name), across restarts; stages entered in the past stay silent. */
+/**
+ * Announces each due stage once per (time, name), across restarts, if the timeline in force at its time held it: a
+ * stage entered, re-added or moved back after its time stays silent.
+ */
 export function startStages(ctx: HubContext): number {
   return tx(ctx, (emit) => {
     const after = latestReset(ctx)?.id ?? 0;
@@ -54,13 +57,12 @@ export function startStages(ctx: HubContext): number {
          AND json_extract(data, '$.at') = $at AND json_extract(data, '$.name') = $name LIMIT 1`,
       ).get(key);
       if (fired !== null) continue;
-      const first = ctx.db.query(
-        `SELECT e.ts FROM events e, json_each(e.data, '$.stages') s
-         WHERE e.id > $after AND e.type = 'project.timeline_set'
-         AND json_extract(s.value, '$.at') = $at AND json_extract(s.value, '$.name') = $name
-         ORDER BY e.id LIMIT 1`,
-      ).get(key) as { ts: number } | null;
-      if (first === null || stage.at <= first.ts) continue;
+      const scheduled = ctx.db.query(
+        `SELECT 1 FROM events e, json_each(e.data, '$.stages') s
+         WHERE e.id = (SELECT MAX(id) FROM events WHERE id > $after AND type = 'project.timeline_set' AND ts <= $at)
+         AND json_extract(s.value, '$.at') = $at AND json_extract(s.value, '$.name') = $name LIMIT 1`,
+      ).get(key);
+      if (scheduled === null) continue;
       emit({ type: 'project.stage_started', actor: 'system', data: { name: stage.name, at: stage.at } });
       const body = `Stage started: ${stage.name} (${at(stage.at)}).${stage.note ? `\n${stage.note}` : ''}`;
       for (const to of ['humans', 'lead']) insertMessage(ctx, emit, { from: 'system', to, body });
@@ -72,14 +74,15 @@ export function startStages(ctx: HubContext): number {
 
 /** At most two schedule lines for the situation report and the idle nudge. */
 export function timelineLines(ctx: HubContext, now: number): string[] {
-  const { stages, deadlineAt } = getTimeline(ctx);
+  const { startsAt, stages, deadlineAt } = getTimeline(ctx);
   const left = deadlineAt === null ? null : deadlineAt - now;
   const deadline = left === null ? 'Deadline: no deadline.'
     : `Deadline: ${at(deadlineAt as number)}, ${left >= 0 ? `${span(left)} left` : `passed ${span(left)} ago`}.`;
   if (stages.length === 0) return [deadline];
   const current = stages.filter((stage) => stage.at <= now).at(-1);
   const next = stages.find((stage) => stage.at > now);
-  const stage = current ? `${current.name} since ${at(current.at)} (${span(now - current.at)} ago)` : 'not started';
+  const stage = current ? `${current.name} since ${at(current.at)} (${span(now - current.at)} ago)`
+    : startsAt !== null && startsAt <= now ? `started at ${at(startsAt)} (${span(now - startsAt)} ago)` : 'not started';
   const upcoming = next ? `; next: ${next.name} at ${at(next.at)}, in ${span(next.at - now)}` : '';
   return [`Stage: ${stage}${upcoming}.`, deadline];
 }

@@ -18,6 +18,8 @@ describe('timeline strip', () => {
     expect(timelineStrip(timeline, NOW + HOUR)).toMatchObject({ current: 'Training', next: 'Final in 2 h 0 min', deadline: 'Deadline in 3 h 0 min', progress: 0.25 });
     expect(timelineStrip(timeline, NOW + 5 * HOUR)).toMatchObject({ current: 'Final', next: null, deadline: 'Deadline 1 h 0 min ago', progress: 1 });
     expect(timelineStrip({ ...timeline, stages: [] }, NOW)?.current).toBe('Started');
+    // Between the start and the first stage the hackathon has started, with or without stages.
+    expect(timelineStrip(timeline, NOW + HOUR / 2)).toMatchObject({ current: 'Started', next: 'Training in 30 min' });
   });
 
   test('progress and ticks use start to deadline, ignoring stages outside the interval', () => {

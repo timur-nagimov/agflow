@@ -124,13 +124,13 @@ export function parseStarts(value: string | undefined, now: number): string | nu
   return parseTime(value, now, '--starts');
 }
 
-/** A stage is one time, a name and an optional note after a colon. */
+/** A stage is one time, a name and an optional note after the first ": ", so a name may hold "09:00". */
 export function parseStage(value: string, now: number): TimelineInput['stages'][number] {
   const match = value.trim().match(/^(\S+)\s+(.+)$/s);
   if (!match) throw new UsageError('--stage needs "<time> <name>[: <note>]"');
   const at = parseTime(match[1], now, '--stage') as string;
   const text = match[2] as string;
-  const colon = text.indexOf(':');
+  const colon = text.search(/:(\s|$)/);
   const name = (colon === -1 ? text : text.slice(0, colon)).trim();
   const note = colon === -1 ? null : text.slice(colon + 1).trim() || null;
   const stage = { at, name, note };

@@ -24,7 +24,7 @@ export function timelineStrip(timeline: Timeline, now: number) {
   const range = startsAt === null ? 0 : deadlineAt - startsAt;
   const position = (at: number) => Math.min(1, Math.max(0, (at - (startsAt as number)) / range));
   return {
-    current: current?.name ?? (stages.length === 0 && startsAt !== null && now >= startsAt ? 'Started' : 'Not started'),
+    current: current?.name ?? (startsAt !== null && now >= startsAt ? 'Started' : 'Not started'),
     next: next ? `${next.name} ${timeLeft(next.at, now)}` : null,
     deadline: `Deadline ${timeLeft(deadlineAt, now)}`,
     progress: range > 0 ? position(now) : null,
