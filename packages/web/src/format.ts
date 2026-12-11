@@ -664,6 +664,8 @@ export function describeEvent(event: HubEvent): string {
       return `${by} resumed the project`;
     case 'project.reset':
       return `${by} started the project ${text(d.name)} in place of ${text(d.previous)}`;
+    case 'project.format_set':
+      return `${by} set the project's format to ${text(d.format)}`;
     case 'agent.session_started':
       return `${by} connected ${on}, a ${text(d.vendor)} ${text(d.role)}${d.label ? ` (${text(d.label)})` : ''}`;
     case 'agent.lead_changed':
@@ -905,7 +907,7 @@ export function clipText(value: string, max: number): string {
 // The new-task form
 // ---------------------------------------------------------------------------
 
-export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation'];
+export const TASK_KINDS: TaskKind[] = ['code', 'research', 'review', 'curation', 'ops'];
 export const PRIORITIES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface TaskDraft {

@@ -232,8 +232,8 @@ The reset, in one go:
 4. sets the name, repository and deadline, unpauses, clears the worker target and the vendor preference, and raises
    the epoch and the id counters as a restore does, so no new attempt, branch or ref collides with an old one; the
    epoch also goes to the backup folder's `epoch` file, so a later restore of an older backup lands above it;
-5. sets goal v1 and posts the rules as standing rules, as the operator's person (event `project.reset`, and
-   `project.deadline_set` when there is a deadline);
+5. sets goal v1 and posts the rules as standing rules, as the operator's person (event `project.reset`,
+   `project.deadline_set` when there is a deadline, and `project.format_set` for a game or ops format);
 6. closes every runner link. Each runner says hello again, and the hub, which no longer knows the attempts it
    reports, lists them in the welcome's stop list, as after a restore.
 
@@ -245,6 +245,27 @@ database's project is the hub's.
 This replaces the manual procedure: drain the runners, stop the hub, move the database aside, start it, copy the
 sessions back, raise the epoch with the restore tool, set the goal and undrain. To go back to an archived project,
 restore its archive as a backup ([Backups and restore](#backups-and-restore)).
+
+### A game or an ops hackathon
+
+Start it with `agflow start --format game` or `--format ops` (the README's
+[Formats](../README.md#formats-product-game-and-ops) says what each seeds and how the lead plans); people can change the
+format later on the web Goal page. A hub of an older release refuses `--format`; upgrade the hub first. Before agents
+start:
+
+- **Secrets.** A game bot reads the server's address from `GAME_URL` and the team's token from `GAME_TOKEN`; give both
+  to agents as project secrets, never in the spec, a goal or a standing rule. For ops, the stand's SSH keys and kubectl
+  configuration go the same way.
+- **One player.** Two clients with the same game token fight each other. Every task that plays holds `@game` in its
+  owned paths, and the dispatcher never runs two tasks that name the same `@` resource at once. People who try the bot
+  by hand stop the player task first.
+- **Stages.** A game moves from training rounds on a test server to final rounds on a final server: before the finals,
+  change `GAME_URL` and tell the lead (a standing rule or a message), and set the deadline to the end of the finals.
+  During an ops hackathon the deadline is the end of the scoring window.
+- **Workers.** Keep the worker target at the cap: in ops, watch tasks and fixes run side by side, each holding the
+  `@<service>` entries of what it may change; in a game, analysis and strategy tasks run beside the one player.
+- **Runners.** Leads on runners of an older release cannot create tasks of kind `ops`, which their bridge does not know;
+  update the runners with the hub.
 
 ## Unattended operation
 

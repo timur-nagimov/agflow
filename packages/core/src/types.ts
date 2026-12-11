@@ -5,7 +5,9 @@ export type AgentRole = 'lead' | 'worker';
 export type AgentOrigin = 'live' | 'runner';
 export type AgentStatus = 'active' | 'idle' | 'gone';
 
-export type TaskKind = 'code' | 'research' | 'review' | 'curation';
+export type TaskKind = 'code' | 'research' | 'review' | 'curation' | 'ops';
+/** The project's hackathon format (ProjectFormatSchema). */
+export type ProjectFormat = 'product' | 'game' | 'ops';
 /** How hard a task is to think through: a strong task runs on the runner's lead model, with more reasoning. */
 export type TaskTier = 'standard' | 'strong';
 export type TaskStatus =

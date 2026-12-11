@@ -62,3 +62,21 @@ export function pathsOverlap(a: readonly string[], b: readonly string[]): boolea
     }),
   );
 }
+
+/**
+ * An exclusive resource: an owned-path entry that names a thing outside git, such as @game (the team's game token) or
+ * @payments (a service on a stand), which one task at a time may use. It is not a path: protected-path rules and the
+ * task's files ignore it, and two tasks that name the same one never run at once.
+ */
+export const EXCLUSIVE_RESOURCE = /^@[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** Whether an owned-path entry names an exclusive resource (EXCLUSIVE_RESOURCE): it starts with "@". */
+export function isExclusiveResource(entry: string): boolean {
+  return entry.startsWith('@');
+}
+
+/** The exclusive resources two lists of owned paths both name, case-insensitively; none for two lists of files. */
+export function sharedResources(a: readonly string[], b: readonly string[]): string[] {
+  const names = new Set(b.filter(isExclusiveResource).map((entry) => entry.toLowerCase()));
+  return a.filter((entry) => isExclusiveResource(entry) && names.has(entry.toLowerCase()));
+}

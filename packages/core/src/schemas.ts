@@ -1,12 +1,15 @@
 import { z } from 'zod';
-import { isSupportedPattern } from './paths';
+import { EXCLUSIVE_RESOURCE, isExclusiveResource, isSupportedPattern } from './paths';
 import { TARGET_PATTERN } from './targets';
 
 // Request bodies use strict objects: a misspelled or snake_case key (depends_on, owned_paths,
 // stop_hook_active) is a 400, not a silently dropped field. Query schemas stay loose.
 export const VendorSchema = z.enum(['claude', 'codex']);
 export const RoleSchema = z.enum(['lead', 'worker']);
-export const TaskKindSchema = z.enum(['code', 'research', 'review', 'curation']);
+/** ops: work done on a live system (a game server, a stand) rather than in the repository. */
+export const TaskKindSchema = z.enum(['code', 'research', 'review', 'curation', 'ops']);
+/** The project's hackathon format: what the lead plans and the seeds hold (product is the default). */
+export const ProjectFormatSchema = z.enum(['product', 'game', 'ops']);
 export const TaskIdSchema = z.string().regex(/^T-\d+$/, 'expected a task id like T-12');
 /**
  * The rules of `git check-ref-format --branch` for where dots, slashes and dashes may go. The
@@ -83,6 +86,10 @@ const OwnedPathSchema = z
   .refine(
     isSupportedPattern,
     'expected a repo-relative glob without a leading "/" or "!", a ".." segment, "\\" or "|" (write alternatives as {a,b})',
+  )
+  .refine(
+    (path) => !isExclusiveResource(path) || EXCLUSIVE_RESOURCE.test(path),
+    'an exclusive resource is "@" and a name of letters, digits, ".", "_" or "-", such as @game',
   );
 
 /** Shown to the lead in its task tools; the web board sorts the same way. */
