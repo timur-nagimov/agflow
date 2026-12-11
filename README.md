@@ -39,7 +39,7 @@ AGFLOW_PROJECT_NAME=demo AGFLOW_PROJECT_REPO=https://github.com/you/demo bun run
 
 Open `http://localhost:8787` and sign in. Its pages:
 
-- **Board.** Tasks by status, and a form for new tasks. A ready task that did not start says why in one line, as the scheduler's last tick found it: no free worker slot, no runner that can take it, its dependencies, another task holding its paths, a failing check of `main` it is parked for, a paused project, the churn guard, and so on. A task agflow keeps failing to merge into `main` (`AGFLOW_AUTO_MERGE`) shows under Needs attention with how many merges failed and the last error.
+- **Board.** Tasks by status, and a form for new tasks. A ready task that did not start says why in one line, as the scheduler's last tick found it: no free worker slot, no runner that can take it, its dependencies, another task holding its paths, a failing check of `main` it is parked for, a paused project, the churn guard, and so on. A task agflow keeps failing to merge into `main` (`AGFLOW_AUTO_MERGE`) shows under Needs attention with how many merges failed and the last error. Each column shows its first 25 cards (Done and Closed newest first), with **Show all N**.
 - **Task page.** Contract, submissions and their outcomes, notes, thread and history; accept, reject, mark merged, unblock and cancel. Runner tasks add attempts (vendor/model, runner, status, end reason, WIP ref/SHA and times), attempt logs, handoff/restatement/late-work notes, and Take over / Hand back with commands. Protected tasks are marked "live chat only".
 - **Goal.** Edit the goal, read the lead's notes on it (one written for an older version of the goal starts with "(goal vN)") and messages, pause or resume work, and toggle **Runner leads**. The lead seat shows whether a live chat or a runner holds it, with wake-ups since rotation. When the seat has been empty for 2 minutes while the project runs, people get one message saying why no lead can start and what to do ([details](docs/deploy-hub.md#when-the-hub-writes-to-people)).
 - **Agents.** Runner, attempt and phase, with Interrupt, Stop, Stop and hold, Replace and Take over where applicable. Stop replaces Release for runner work. A runner lead offers Interrupt, Stop and Replace; it has no Hold or Take over action. Only people stop and hold a worker: the hub refuses a hold from the lead, which stops a worker without one.
@@ -48,7 +48,11 @@ Open `http://localhost:8787` and sign in. Its pages:
 - **Load.** One row per account (owner and vendor): plan, slots taken on the owner's runners, 5-hour and weekly use against the ceilings, reset time and state. Below it the project's numbers: workers running against the target and the cap, ready and dispatchable tasks, tasks waiting on dependencies, submitted and accepted-not-merged tasks with the oldest age, merges in the last hour, the deadline, the free slot minutes of the last hour and, with `AGFLOW_AUTO_MERGE`, where the check of `main` last passed or since when it fails, with the task that fixes it. The top strip shows workers running against the cap, ready tasks and free slots on every page.
 - **Messages.** Steer the lead and the agents; mark a message as a standing rule.
 - **Timeline.** Everything that happened, live, including runner and attempt events and filters.
-- **Knowledge.** Standing rules, and search across tasks, messages and the goal.
+- **Knowledge.** Active standing rules with their total characters and how many fit in the lead's brief. Select several and retire them together with a reason; retired rules stay in a collapsed list. Search across tasks, messages and the goal.
+
+Long lists stay short: the timeline, messages, agents, and a task's notes, thread, attempts and submissions show the newest 200, with **Show more** (the hub returns at most 500 messages and the timeline 1,000 events).
+
+**Standing rules.** Every brief shows as many standing rules as fit, newest first. People retire any rule on the Knowledge page. The lead has two tools: `list_rules` (every active rule: id, author, length and the first 200 characters) and `retire_rules` (ids and a reason), which retires only rules that agents wrote. When more than 12 rules are active, or the lead's brief cannot show them all, agflow asks the lead, at most once an hour, to merge them into a few rules under 600 characters each, retire the ones they replace, drop rules about past deadlines, finished tasks or stages that are over, and name to people their rules that look out of date ([details](docs/deploy-hub.md#when-the-hub-writes-to-people)).
 
 To try the UI without agents, run the demo hub. It keeps a made-up project in memory, and one of its agents reports progress every few seconds:
 
@@ -92,7 +96,7 @@ agflow join --role worker --vendor both
 
 `join` also lets these chats call agflow's own tools without asking each time: it adds the rule `mcp__agflow` to Claude Code's local permissions and sets `default_tools_approval_mode = "approve"` for the agflow server in Codex. Other tools still ask as usual.
 
-Each chat calls `hello` with the code from its brief, then works with `list_tasks`, `claim_task` and `submit`. A claimed task gets its own branch in `.worktrees/agflow/<task>`. `agflow leave` undoes `join`, and `agflow status` shows the hub, your account and the joined repositories.
+Each chat calls `hello` with the code from its brief, then works with `list_tasks`, `claim_task` and `submit`. `list_tasks` without a status lists every open task and the 20 closed (merged, cancelled or failed) ones that changed last; pass `status` to list every match. A claimed task gets its own branch in `.worktrees/agflow/<task>`. `agflow leave` undoes `join`, and `agflow status` shows the hub, your account and the joined repositories.
 
 ## Set up and run a runner
 

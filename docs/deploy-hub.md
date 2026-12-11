@@ -517,6 +517,14 @@ Work that stops on its own reaches people as a message from agflow on the Messag
   task the lead does too, with the vendor and what to do: reword the task or set its `vendorHint` to the other vendor
   with `update_task`, then unblock it, or cancel it. For a review, both hear instead that agflow accepts the task it
   reviews, as its check passed.
+- **Too many standing rules.** When more than 12 standing rules are active, or the lead's brief cannot show them
+  all, the lead hears how many there are, their characters and how many its brief shows, and is asked to compact
+  them: `list_rules`, a few merged rules under 600 characters each, then `retire_rules` with the ids they replace and
+  a reason; rules about past deadlines, finished tasks or stages that are over go, and people hear which of their
+  rules look out of date, since the lead may retire only agents' rules. At most once an hour (the event
+  `lead.rules_nudged`, so a restart keeps the limit). The rule tools ship in the runner's bridge: a runner lead on
+  v0.3.0 or older lacks them until its runner is upgraded. People retire any rule, several at once with a reason, on
+  the Knowledge page (`POST /api/rules/retire` with `{ ids, reason }`, recorded as `rule.removed`).
 - **The deadline.** People and the lead hear that the project is paused and merges are held, with where `main`
   stands ([At the deadline](#at-the-deadline)).
 - **Runners failing the same way.** When three attempts at a task end the same way on runners, it is blocked for a
