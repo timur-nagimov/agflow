@@ -211,10 +211,11 @@ agflow secret rm DATS_TOKEN
 ```
 
 A name is `A-Z`, `0-9` and `_`, up to 64 characters, starting with a letter, and not one agflow, the vendors, git or
-the shell use (`AGFLOW_*`, `CLAUDE_*`, `CODEX_*`, `GIT_*`, `PATH`, `HOME`, ...); a value holds at most 64 KB. Every
+the shell use (`AGFLOW_*`, `CLAUDE_*`, `CODEX_*`, `GIT_*`, `PATH`, `HOME`, `SHELLOPTS`, ...); a value holds at most
+64 KB, and a project at most 100 secrets. Every
 runner agent gets each secret as an environment variable, its commands included, from its next start or resume. A
 file secret is written for each attempt, mode 0600, under the attempt's tools directory beside the vaults, outside the
-clone, and removed with it. Checks, dependency preparation and the check of `main` never get secrets. The hub keeps
+clone, and removed first when the attempt is cleaned up. Checks, dependency preparation and the check of `main` never get secrets. The hub keeps
 the values in its database (and so in its backups and archives) and sends them only in a start or resume to a runner;
 no event, message, page, API answer or log line carries one, and runners keep them in no file but the secret files. A
 runner agent's brief names the secrets and says never to print, log, commit or message them. A project reset clears
@@ -224,7 +225,7 @@ A task may name its `model` and its reasoning `effort` (`low`, `medium`, `high`,
 task form, or `create_tasks` and `update_task` for the lead, whose guide says to use them for hard and research work.
 A model binds the task to its vendor: a `claude-...` id (`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`,
 `claude-haiku-5-5`) runs on Claude, any other (`gpt-6.1-sol`, ...) on Codex, and placement keeps it off an account
-where that model hit a limit. On the Goal page (Agent models and effort) people set a model per vendor for workers and
+where that model hit a limit (limits are kept per model id, the runner's own models included). On the Goal page (Agent models and effort) people set a model per vendor for workers and
 for the lead (also used for strong tasks), and an effort for each. An attempt runs on the task's model, else the
 project's for its role and vendor, else the runner's `runner.json` models; with the task's effort, else the project's,
 else the tier's rule below. Claude takes each effort as it is; Codex runs `max` as `xhigh`.

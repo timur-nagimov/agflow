@@ -163,6 +163,24 @@ export function removeAgentTools(tools: string): void {
   rmSync(tools, { recursive: true, force: true });
 }
 
+/**
+ * Removes an attempt's file secrets (RunDir.secrets) at once, leaving the rest of its tools directory read-only as it
+ * was: a cleanup does it before the steps that can fail, so no kubeconfig or key outlives its attempt. None is no
+ * error.
+ */
+export function removeAgentSecrets(tools: string): void {
+  const secrets = join(tools, 'secrets');
+  const stat = lstatOrNull(secrets);
+  if (!stat) return;
+  chmodSync(tools, 0o700);
+  try {
+    if (stat.isDirectory()) chmodSync(secrets, 0o700);
+    rmSync(secrets, { recursive: true, force: true });
+  } finally {
+    chmodSync(tools, 0o555);
+  }
+}
+
 export interface RunDirInput {
   clone: string;
   /** paths.agentTools(project, attemptId). */

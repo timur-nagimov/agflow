@@ -2,12 +2,13 @@ import { describe, expect, jest, test } from 'bun:test';
 import {
   CLOSE_CODES,
   type HubMessage,
+  type LiveAttempt,
   HubMessageSchema,
   PROTOCOL_VERSION,
   RUNNER_COMMAND_KINDS,
   type RunnerCommandKind,
 } from '@agflow/core';
-import { startRunnerAttempt } from '../src/attempts';
+import { resumeAttempt, startRunnerAttempt } from '../src/attempts';
 import { SESSION_TTL, createSession, sessionHashOf } from '../src/auth';
 import { RESULT_HANDLERS, type StoredCommand, enqueueCommand, findCommand, pendingCommands } from '../src/commands';
 import { tx } from '../src/context';
@@ -815,9 +816,11 @@ test.each([2, 3])("hub-first upgrade: protocol %i gets a strong task's tier only
   else expect(start.attempt.tier).toBe('strong');
 });
 
-test.each([5, 6])('hub-first upgrade: protocol %i gets the effort and the secrets only from protocol 6', async (protocol) => {
+test.each([4, 5, 6])('hub-first upgrade: protocol %i gets the effort and the secrets only from protocol 6', async (protocol) => {
   const { ctx, gateway, token } = setup();
-  const runner = await connectFakeRunner(ctx, gateway, { token, protocol });
+  // What the runner's hello reports: after the first resume, the attempt it still runs.
+  let live: LiveAttempt[] = [];
+  const runner = await connectFakeRunner(ctx, gateway, { token, protocol, attempts: () => live });
   setSecret(ctx, { name: 'DATS_TOKEN', value: 'token-value-1', file: false }, 'user:alice');
   setSecret(ctx, { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true }, 'user:alice');
   const [task] = createTasks(
@@ -832,15 +835,32 @@ test.each([5, 6])('hub-first upgrade: protocol %i gets the effort and the secret
   if (start?.kind !== 'start_attempt') throw new Error('no start reached the runner');
   // The model is protocol 1's field; the tier protocol 3's.
   expect(start.attempt).toMatchObject({ model: 'claude-opus-5-5', tier: 'strong' });
-  if (protocol === 5) {
+  const secrets = [
+    { name: 'DATS_TOKEN', value: 'token-value-1', file: false },
+    { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true },
+  ];
+  if (protocol < 6) {
     expect(start.attempt).not.toHaveProperty('effort');
     expect(start.attempt).not.toHaveProperty('secrets');
   } else {
     expect(start.attempt.effort).toBe('max');
-    expect(start.attempt.secrets).toEqual([
-      { name: 'DATS_TOKEN', value: 'token-value-1', file: false },
-      { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true },
-    ]);
+    expect(start.attempt.secrets).toEqual(secrets);
+  }
+  // A resume carries the secrets as a start does, and so does one sent in the replay after a reconnect.
+  const resumes = () => runner.commands.flatMap(({ command }) => (command.kind === 'resume_attempt' ? [command] : []));
+  const { attempt } = resumeAttempt(ctx, { attemptId: command.attemptId as string, cause: 'runner_restart', prompt: 'Go on.' });
+  await settle();
+  live = [{ attemptId: attempt.id, fence: attempt.fence, state: 'running', sessionRef: null, clone: true }];
+  runner.disconnect();
+  await settle();
+  resumeAttempt(ctx, { attemptId: command.attemptId as string, cause: 'runner_restart', prompt: 'Go on again.' });
+  await runner.reconnect();
+  await settle();
+  expect(resumes().map((resume) => resume.prompt)).toEqual(['Go on.', 'Go on again.']);
+  for (const resume of resumes()) {
+    if (protocol < 6) expect(resume).not.toHaveProperty('secrets');
+    else expect(resume.secrets).toEqual(secrets);
+    expect(resume).not.toHaveProperty('effort');
   }
   // Neither the stored command nor any event holds a value.
   const payload = ctx.db.query('SELECT payload FROM runner_commands WHERE id = $id').get({ id: command.id }) as {
@@ -848,6 +868,11 @@ test.each([5, 6])('hub-first upgrade: protocol %i gets the effort and the secret
   };
   expect(payload.payload).not.toContain('token-value-1');
   expect(payload.payload).not.toContain('secrets');
+  const stored = ctx.db.query("SELECT payload FROM runner_commands WHERE kind = 'resume_attempt'").all() as {
+    payload: string;
+  }[];
+  expect(stored).toHaveLength(2);
+  expect(JSON.stringify(stored)).not.toContain('token-value-1');
   expect(JSON.stringify(listEvents(ctx.db, { limit: 1000 }))).not.toContain('token-value-1');
 });
 

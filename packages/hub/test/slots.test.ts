@@ -182,9 +182,9 @@ describe('quota replacements', () => {
     const start = { runnerId, taskId: design as string, role: 'worker', vendor: 'claude' } as const;
     const { attempt } = startRunnerAttempt(ctx, start);
     limitHit(ctx, attempt, ctx.now() + 24 * HOUR);
-    // A strong task runs on the vendor's lead model, so the limit is kept under lead.
+    // A strong task runs on the vendor's lead model, so the limit is kept under the runner's lead model's id.
     const [slot] = placementSnapshot(ctx).runners.flatMap((runner) => runner.vendors);
-    expect(slot?.limitedUntil).toEqual({ lead: ctx.now() + 24 * HOUR });
+    expect(slot?.limitedUntil).toEqual({ 'claude-opus-5-5': ctx.now() + 24 * HOUR });
     // Another strong task may not start on the account; a standard one may.
     const [strong, standard] = tasks(ctx, { title: 'Strong too', tier: 'strong' }, { title: 'Standard' });
     const started = runTick(ctx).started.map((attempt) => attempt.taskId);
@@ -202,7 +202,15 @@ describe('quota replacements', () => {
     updateTask(ctx, parser as string, { tier: 'strong' }, 'user:alice');
     limitHit(ctx, attempt, ctx.now() + 24 * HOUR);
     const [slot] = placementSnapshot(ctx).runners.flatMap((runner) => runner.vendors);
-    expect(slot?.limitedUntil).toEqual({ worker: ctx.now() + 24 * HOUR });
+    expect(slot?.limitedUntil).toEqual({ 'claude-sonnet-5-5': ctx.now() + 24 * HOUR });
+    // A task naming the runner's worker model meets that limit too; one naming another model does not.
+    const [sonnet, haiku] = tasks(
+      ctx,
+      { title: 'On Sonnet', model: 'claude-sonnet-5-5' },
+      { title: 'On Haiku', model: 'claude-haiku-5-5' },
+    );
+    expect(runTick(ctx).started.map((started) => started.taskId)).toEqual([haiku]);
+    expect(getTask(ctx, sonnet as string).status).toBe('ready');
   });
 
   test('a hinted task replaced for its quota starts on the other vendor at once: it waited for its vendor', () => {

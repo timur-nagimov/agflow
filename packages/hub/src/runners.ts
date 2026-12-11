@@ -791,10 +791,10 @@ export function setDegraded(ctx: HubContext, runnerId: string, vendor: Vendor): 
 
 /**
  * A limit hit that left the account usable (design 6.10): a limit of one model, or paid usage the runner refuses. role
- * names the model that met it (core's modelKey: the model its start named, else the attempt's role, or lead for a
- * strong task's worker). No new
- * attempt on that model on the vendor's account until the reset, or for quotaUnknownMs when it is unknown or past, as
- * the runner's own wait does; core's usableVendors holds it on every runner of the owner logged in to the same account.
+ * names the model that met it (core's modelKey: the model its start named, else the runner's own model for the
+ * attempt's role, or its lead model for a strong task's worker). No new attempt on that model on the vendor's account
+ * until the reset, or for quotaUnknownMs when it is unknown or past, as the runner's own wait does; core's
+ * usableVendors holds it on every runner of the owner logged in to the same account.
  */
 export function setLimited(
   ctx: HubContext,

@@ -3,7 +3,7 @@ import type { AgentLevels } from '@agflow/core';
 import { buildAttemptSpec, startRunnerAttempt } from '../src/attempts';
 import { listEvents } from '../src/events';
 import { getAgentLevels } from '../src/levels';
-import { secretsForAgents } from '../src/secrets';
+import { secretsForAgents, setSecret } from '../src/secrets';
 import { createTasks } from '../src/tasks';
 import { addAgent, addRunner, newTask } from './helpers';
 import { createTestHub } from './http-helpers';
@@ -47,7 +47,8 @@ describe('project secrets', () => {
 
   test('bad names, reserved names, empty and oversized values are refused; agents and CLI tokens may not set them', async () => {
     const hub = createTestHub();
-    for (const name of ['dats', 'AGFLOW_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_HOME', 'PATH', 'HOME', 'GIT_DIR', '9X']) {
+    const shell = ['SHELLOPTS', 'BASHOPTS', 'PS4', 'BASH_XTRACEFD'];
+    for (const name of ['dats', 'AGFLOW_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_HOME', 'PATH', 'HOME', 'GIT_DIR', '9X', ...shell]) {
       const answer = await hub.call('PUT', `/api/project/secrets/${name}`, { ...web, body: { value: 'v' } });
       expect([name, answer.status]).toEqual([name, 400]);
     }
@@ -58,6 +59,16 @@ describe('project secrets', () => {
     const lead = addAgent(hub.ctx, 'alice', 'lead');
     expect((await hub.call('GET', '/api/project/secrets', { user: 'alice', agent: lead.id })).status).toBe(403);
     expect((await hub.call('PUT', '/api/project/secrets/Y', { user: 'alice', via: 'cli', body: { value: 'v' } })).status).toBe(403);
+  });
+
+  test('a project holds at most 100 secrets, as a runner takes no more in a start; replacing one still works', async () => {
+    const hub = createTestHub({ operatorToken: TOKEN, operatorUser: 'alice' });
+    for (let n = 0; n < 100; n++) setSecret(hub.ctx, { name: `S_${n}`, value: 'v', file: false }, 'user:alice');
+    const refused = await hub.call('PUT', '/api/project/secrets/ONE_MORE', { ...web, body: { value: 'v' } });
+    expect([refused.status, refused.json.message]).toEqual([400, 'a project holds at most 100 secrets']);
+    expect((await hub.call('PUT', '/api/operator/secrets/ONE_MORE', { ...op, body: { value: 'v' } })).status).toBe(400);
+    expect((await hub.call('PUT', '/api/project/secrets/S_7', { ...web, body: { value: 'w' } })).status).toBe(200);
+    expect(secretsForAgents(hub.ctx)).toHaveLength(100);
   });
 
   test('a project reset clears them, and the agent levels with its events', async () => {

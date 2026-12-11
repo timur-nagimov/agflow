@@ -92,6 +92,11 @@ export interface VendorSlot {
   ceilings: { fiveHour: number; weekly: number };
   /** Whether work on this runner may draw on paid usage. */
   allowPaidUsage: boolean;
+  /**
+   * The runner's own models for the vendor (runner.json), by model class: what an attempt runs when the hub names no
+   * model, so its limits are kept under that model's id (modelKey). Absent: unknown, and they are kept under the class.
+   */
+  models?: { lead: string; worker: string } | undefined;
 }
 
 /** A runner, as placement sees it. */
@@ -254,14 +259,22 @@ export function resolveModel(
 }
 
 /**
- * The key a model's limit is kept under (VendorSlot.limitedUntil): the model's id when the hub names one
- * (resolveModel), else its model class, the runner's own model for it.
+ * The key a model's limit is kept under (VendorSlot.limitedUntil): always the id of the model the attempt runs, the
+ * one the hub names (resolveModel) or else the runner's own for the model class (models); the class itself only when
+ * the runner's models are unknown.
  */
 export function modelKey(
   levels: AgentLevels | null | undefined,
   input: { role: AgentRole; vendor: Vendor; tier?: TaskTier | undefined; model?: string | null | undefined },
+  models?: VendorSlot['models'],
 ): string {
-  return resolveModel(levels, input) ?? modelClass(input.role, input.tier);
+  const modelClassOf = modelClass(input.role, input.tier);
+  return resolveModel(levels, input) ?? models?.[modelClassOf] ?? modelClassOf;
+}
+
+/** The model key of a role's standard attempt on the slot (modelKey), with the snapshot's levels. */
+function roleKey(snapshot: PlacementSnapshot, role: AgentRole): (slot: VendorSlot) => string {
+  return (slot) => modelKey(snapshot.levels, { role, vendor: slot.vendor }, slot.models);
 }
 
 /**
@@ -299,7 +312,7 @@ function vendorRefusal(
 }
 
 /**
- * The vendors on a runner that may take an attempt on the model (modelClass; a standard worker's by default; design
+ * The vendors on a runner that may take an attempt on the model (modelKey; a standard worker's by default; design
  * 6.6, step 5, and 6.10): ready, without a not-ready mark or a current degraded mark; on an account that is not
  * exhausted, nor limited for the model (limitedUntil), draws no paid usage unless the runner allows it and whose owner
  * is not away; and below the runner's ceilings, with unknown utilization counted as 0, so a ceiling of 0 keeps the
@@ -310,13 +323,13 @@ function vendorRefusal(
 export function usableVendors(
   snapshot: PlacementSnapshot,
   runner: RunnerSlot,
-  model: string | ((vendor: Vendor) => string) = 'worker',
+  model: string | ((slot: VendorSlot) => string) = roleKey(snapshot, 'worker'),
 ): { usable: UsableVendor[]; refused: RefusedPlacement[] } {
   const usable: UsableVendor[] = [];
   const refused: RefusedPlacement[] = [];
   for (const slot of runner.vendors) {
     const account = accountOf(snapshot, runner, slot);
-    const key = typeof model === 'string' ? model : model(slot.vendor);
+    const key = typeof model === 'string' ? model : model(slot);
     const refusal = vendorRefusal(snapshot, runner, slot, account, key);
     if (refusal === null) usable.push({ slot, account });
     else refused.push({ runnerId: runner.id, vendor: slot.vendor, refusal });
@@ -539,7 +552,7 @@ interface Option {
 
 /**
  * Every usable vendor on every candidate runner for the role, and every refusal met on the way, among the given runners
- * (all of the snapshot's by default). The role decides whether a slot is needed; the model (modelClass, the role's own
+ * (all of the snapshot's by default). The role decides whether a slot is needed; the model (modelKey, the role's own
  * by default) which limits hold. Vendors are judged against the whole snapshot: a limit of the model holds on every
  * runner of the owner logged in to the account (limitedUntil), the runners left out included.
  */
@@ -547,7 +560,7 @@ function options(
   snapshot: PlacementSnapshot,
   role: AgentRole,
   runners: RunnerSlot[] = snapshot.runners,
-  model: string | ((vendor: Vendor) => string) = role,
+  model: string | ((slot: VendorSlot) => string) = roleKey(snapshot, role),
 ): { options: Option[]; refused: RefusedPlacement[] } {
   const { candidates, refused } = candidateRunners({ ...snapshot, runners }, role);
   const found: Option[] = [];
@@ -659,8 +672,8 @@ export function place(
   project: { projectPref: VendorPreferenceInput['projectPref'] },
 ): PlaceResult {
   const runners = runnersFor(snapshot, task);
-  const key = (vendor: Vendor) =>
-    modelKey(snapshot.levels, { role: 'worker', vendor, tier: task.tier, model: task.model });
+  const key = (slot: VendorSlot) =>
+    modelKey(snapshot.levels, { role: 'worker', vendor: slot.vendor, tier: task.tier, model: task.model }, slot.models);
   const found = options(snapshot, 'worker', runners, key);
   found.options = found.options.filter((option) => {
     const refusal = taskPlacementRefusal(task, option.runner, option.usable.slot.vendor);
@@ -745,7 +758,7 @@ export function refusalWords(refused: readonly RefusedPlacement[]): string {
  * runners on AC power, the most free slots and the lowest id. A lead takes no slot, so a full runner may take it.
  */
 export function placeLead(snapshot: PlacementSnapshot, rotation: { rotatingFrom: string | null }): PlaceResult {
-  const found = options(snapshot, 'lead', snapshot.runners, (vendor) => modelKey(snapshot.levels, { role: 'lead', vendor }));
+  const found = options(snapshot, 'lead');
   const same = (option: Option): number => (option.runner.id === rotation.rotatingFrom ? 0 : 1);
   const claude = (option: Option): number => (option.usable.slot.vendor === 'claude' ? 0 : 1);
   const [best] = [...found.options].sort(

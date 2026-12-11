@@ -962,6 +962,27 @@ describe('a task model and the project levels', () => {
     expect(place(workerLimited, candidate({ model: 'claude-opus-5-5' }), { projectPref: null }).placement).not.toBeNull();
   });
 
+  test("a limit is kept under the runner's own model id, so a task naming that model meets it, and the other way round", () => {
+    const models = { lead: 'claude-opus-5-5', worker: 'claude-sonnet-5-5' };
+    expect(modelKey(null, { role: 'worker', vendor: 'claude', tier: 'strong' }, models)).toBe('claude-opus-5-5');
+    expect(modelKey(null, { role: 'worker', vendor: 'claude' }, models)).toBe('claude-sonnet-5-5');
+    expect(modelKey(null, { role: 'worker', vendor: 'claude', model: 'claude-haiku-5-5' }, models)).toBe('claude-haiku-5-5');
+    // A strong task met the Opus limit: a task naming Opus stays off the account, a standard one does not.
+    const opus = snapshot([runner({ vendors: [vendorSlot({ models, limitedUntil: { 'claude-opus-5-5': NOW + HOUR } })] })]);
+    expect(place(opus, candidate({ model: 'claude-opus-5-5' }), { projectPref: null }).placement).toBeNull();
+    expect(place(opus, candidate({ tier: 'strong' }), { projectPref: null }).placement).toBeNull();
+    expect(place(opus, candidate(), { projectPref: null }).placement?.vendor).toBe('claude');
+    expect(placeLead(opus, { rotatingFrom: null }).placement).toBeNull();
+    // A task naming Sonnet met its limit: a standard task, on the runner's Sonnet, stays off too, and the slots count
+    // it as unusable for a worker (usableVendors' default).
+    const sonnet = snapshot([runner({ vendors: [vendorSlot({ models, limitedUntil: { 'claude-sonnet-5-5': NOW + HOUR } })] })]);
+    expect(place(sonnet, candidate(), { projectPref: null }).placement).toBeNull();
+    expect(usableVendors(sonnet, sonnet.runners[0]!).refused).toEqual([
+      { runnerId: 'R-1', vendor: 'claude', refusal: 'exhausted' },
+    ]);
+    expect(place(sonnet, candidate({ tier: 'strong' }), { projectPref: null }).placement?.vendor).toBe('claude');
+  });
+
   test("the project's models resolve by model class and vendor, and their limits hold placement", () => {
     const levels: AgentLevels = {
       models: { worker: { claude: 'claude-sonnet-5-5' }, lead: { codex: 'gpt-6.1-sol' } },

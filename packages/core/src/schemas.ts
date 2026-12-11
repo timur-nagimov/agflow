@@ -121,14 +121,18 @@ export const ModelIdSchema = z
 /** The largest secret value the hub keeps, in bytes of UTF-8. */
 export const SECRET_MAX_BYTES = 64 * 1024;
 
+/** The most secrets a project keeps: a start or resume carries them all, and the runner takes no more. */
+export const SECRET_MAX_COUNT = 100;
+
 /** Prefixes of the variables agflow, the vendors' CLIs, git and the shells set or read: no secret may take them. */
 const RESERVED_SECRET_PREFIXES = [
   'AGFLOW_', 'CLAUDE_', 'CODEX_', 'ANTHROPIC_', 'OPENAI_', 'GIT_', 'GH_', 'GLAB_', 'GITLAB_', 'SSH_', 'DYLD_', 'LD_',
-  'LC_', 'NODE_', 'NPM_', 'BUN_', 'PIP_', 'UV_', 'XDG_',
+  'LC_', 'NODE_', 'NPM_', 'BUN_', 'PIP_', 'UV_', 'XDG_', 'BASH_',
 ];
 const RESERVED_SECRET_NAMES = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TERM', 'TMPDIR', 'ZDOTDIR', 'PWD', 'OLDPWD', 'IFS', 'ENV',
-  'BASH_ENV', 'PROMPT_COMMAND', 'GOMODCACHE', 'CARGO_HOME', 'DISABLE_AUTOUPDATER', 'HTTP_PROXY', 'HTTPS_PROXY',
+  'BASH_ENV', 'PROMPT_COMMAND', 'SHELLOPTS', 'BASHOPTS', 'PS1', 'PS2', 'PS3', 'PS4', 'CDPATH', 'GOMODCACHE',
+  'CARGO_HOME', 'DISABLE_AUTOUPDATER', 'HTTP_PROXY', 'HTTPS_PROXY',
   'NO_PROXY', 'ALL_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
 ]);
 

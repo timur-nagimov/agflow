@@ -18,7 +18,7 @@ import { openRunnerDb } from '../src/db';
 import { buildAgentEnv } from '../src/env';
 import { journaledCommand } from '../src/journal';
 import { runnerPaths } from '../src/paths';
-import { removeAgentTools, secretEnv, writeRunDir } from '../src/run-dir';
+import { removeAgentSecrets, removeAgentTools, secretEnv, writeRunDir } from '../src/run-dir';
 import { FIXTURE_AGFLOW, fixtureAgentToken } from './fixture';
 
 const cleanups: (() => void)[] = [];
@@ -121,6 +121,15 @@ describe('file secrets', () => {
     removeAgentTools(ws.runDir.tools);
     expect(existsSync(file)).toBe(false);
     expect(existsSync(ws.runDir.tools)).toBe(false);
+  });
+
+  test('removeAgentSecrets removes them alone, leaving the tools directory read-only; none is no error', () => {
+    const ws = workspace('codex');
+    removeAgentSecrets(ws.runDir.tools);
+    expect(existsSync(ws.runDir.secrets)).toBe(false);
+    expect(existsSync(join(ws.runDir.tools, 'gitconfig'))).toBe(true);
+    expect(statSync(ws.runDir.tools).mode & 0o777).toBe(0o555);
+    removeAgentSecrets(ws.runDir.tools);
   });
 
   test('a start without secrets writes no secrets directory', () => {

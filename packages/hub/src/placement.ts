@@ -22,6 +22,7 @@ function runnerSlot(row: RunnerRow): RunnerSlot {
       accountId: reported.accountId,
       ceilings: info.ceilings[reported.vendor] ?? reported.ceilings,
       allowPaidUsage: info.allowPaidUsage[reported.vendor] ?? reported.allowPaidUsage,
+      models: reported.models,
     };
   });
   return {

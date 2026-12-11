@@ -35,7 +35,7 @@ import {
   ladderStep,
   leadAttemptId,
   localPinRefs,
-  modelClass,
+  modelKey,
   resolveModel,
   plannedTaskMove,
   quoteLines,
@@ -577,7 +577,9 @@ export function resumeAttempt(ctx: HubContext, input: ResumeInput): ResumedAttem
     if (placementTask?.placement) {
       const snapshot = placementSnapshot(ctx);
       const slot = snapshot.runners.find((slot) => slot.id === before.runnerId);
-      const refusal = slot && taskPlacementRefusal(placementTask, slot, before.vendor);
+      // Only the placement binds a resume: it keeps its start's model and vendor, whatever model the task got since.
+      const placement = { placement: placementTask.placement, model: null };
+      const refusal = slot && taskPlacementRefusal(placement, slot, before.vendor);
       if (!slot || refusal) throw conflict(`task placement refused: ${refusal ?? 'runner unavailable'}`);
     }
     const pending = pendingResumeOf(ctx, before.id);
@@ -1000,9 +1002,9 @@ export function ladderRequirement(ctx: HubContext, taskId: string): LadderRequir
 // ---------------------------------------------------------------------------
 
 /**
- * The key of the model an attempt runs (core's modelKey): the model its start named, else its model class, its role's
- * or the lead's when its start named the strong tier. A resume keeps the model of the start, so a model or tier the
- * task got since (update_task) does not count.
+ * The key of the model an attempt runs (core's modelKey): the model its start named, else the runner's own model for
+ * its model class, its role's or the lead's when its start named the strong tier. A resume keeps the model of the
+ * start, so a model or tier the task got since (update_task) does not count.
  */
 function attemptModel(ctx: HubContext, attempt: Attempt): string {
   const row = ctx.db
@@ -1011,7 +1013,10 @@ function attemptModel(ctx: HubContext, attempt: Attempt): string {
        FROM runner_commands WHERE attempt_id = $attemptId AND kind = 'start_attempt' ORDER BY rowid DESC LIMIT 1`,
     )
     .get({ attemptId: attempt.id }) as { tier: string | null; model: string | null } | null;
-  return row?.model ?? modelClass(attempt.role, row?.tier === 'strong' ? 'strong' : undefined);
+  const runner = attempt.runnerId === null ? null : findRunnerRow(ctx, attempt.runnerId);
+  const reported = runner ? runnerInfo(runner).vendors.find((one) => one.vendor === attempt.vendor) : undefined;
+  const tier = row?.tier === 'strong' ? 'strong' : undefined;
+  return modelKey(null, { role: attempt.role, vendor: attempt.vendor, tier, model: row?.model }, reported?.models);
 }
 
 /**
@@ -1828,8 +1833,8 @@ function endOnExit(
  * attempt.quota (design 6.10, quota_wait; X-14). The account's quota is stored when the event names the account; a
  * null account id updates no account (X-21), and its exhaustion, a limit of one model or paid usage the runner refuses,
  * keeps the attempt's model off the account until the reset (setLimited), so its successor does not meet the same
- * limit. The model is the one the attempt started on (attemptModel): the role's, or the lead's for a strong task's
- * worker.
+ * limit. The model is the one the attempt started on (attemptModel): the one its start named, else the runner's own
+ * for its role, or the lead's for a strong task's worker.
  * An exhaustion moves a running attempt to quota_wait until its reset, and state ok, which the runner reports when it
  * resumes the waiting turn, moves it back to running. A waiting attempt keeps its runner lease, renewed by heartbeats
  * like any other.

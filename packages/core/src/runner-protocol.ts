@@ -10,6 +10,7 @@ import {
   EffortSchema,
   RoleSchema,
   SECRET_MAX_BYTES,
+  SECRET_MAX_COUNT,
   SecretNameSchema,
   TaskIdSchema,
   TaskTierSchema,
@@ -620,7 +621,7 @@ const AgentSecretsSchema = z
       file: z.boolean(),
     }),
   )
-  .max(100);
+  .max(SECRET_MAX_COUNT);
 
 /**
  * A lead attempt has a lead attempt id and no task, branch or WIP ref; a worker has all three, and its attempt

@@ -3,9 +3,9 @@
 // holds a value: events name the secret, and the lists give names, whether each is a file, and when and by whom it was
 // set. They live in a table of their own, project_secrets (db.ts SECRETS_TABLE), which nothing else reads: events and
 // the JSON of existing tables are all shown to people or agents somewhere. A project reset clears it.
-import type { AgentSecret, SecretSummary } from '@agflow/core';
+import { type AgentSecret, SECRET_MAX_COUNT, type SecretSummary } from '@agflow/core';
 import { type HubContext, tx } from './context';
-import { notFound } from './errors';
+import { badRequest, notFound } from './errors';
 
 interface SecretRow {
   name: string;
@@ -23,13 +23,19 @@ export function listSecrets(ctx: HubContext): SecretSummary[] {
   return rows.map((row) => ({ name: row.name, file: row.file === 1, setAt: row.set_at, setBy: row.set_by }));
 }
 
-/** Sets a secret, replacing one of the same name; project.secret_set names it. The name and value are checked already. */
+/**
+ * Sets a secret, replacing one of the same name; project.secret_set names it. The name and value are checked already.
+ * A new name past SECRET_MAX_COUNT is refused: a runner refuses a start that carries more.
+ */
 export function setSecret(
   ctx: HubContext,
   input: { name: string; value: string; file: boolean },
   actor: string,
 ): SecretSummary {
   return tx(ctx, (emit) => {
+    const exists = ctx.db.query('SELECT 1 FROM project_secrets WHERE name = $name').get({ name: input.name }) !== null;
+    const { count } = ctx.db.query('SELECT COUNT(*) AS count FROM project_secrets').get() as { count: number };
+    if (!exists && count >= SECRET_MAX_COUNT) throw badRequest(`a project holds at most ${SECRET_MAX_COUNT} secrets`);
     ctx.db
       .query(
         `INSERT INTO project_secrets (name, value, file, set_at, set_by) VALUES ($name, $value, $file, $now, $actor)
