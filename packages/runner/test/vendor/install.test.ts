@@ -45,7 +45,7 @@ async function fixture(output = '2.1.285 (Claude Code)') {
   const claudeTar = await packTarball({ claude: { content: claude }, 'package.json': { content: '{}' } });
   const tree = 'vendor/aarch64-apple-darwin';
   const codexTar = await packTarball({
-    [`${tree}/bin/codex`]: { content: cli('codex-cli 0.159.2'), mode: 0o755 },
+    [`${tree}/bin/codex`]: { content: cli('codex-cli 0.177.1'), mode: 0o755 },
     [`${tree}/bin/codex-code-mode-host`]: { content: 'host', mode: 0o755 },
     [`${tree}/codex-path/rg`]: { content: 'rg', mode: 0o755 },
     [`${tree}/codex-resources/resource`]: { content: 'resource' },

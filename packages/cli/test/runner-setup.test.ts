@@ -75,7 +75,7 @@ const argv = process.argv.slice(1);
 const vendor = ${JSON.stringify(vendor)};
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ vendor, argv, env: process.env }) + '\\n');
 if (argv[0] === '--version') {
-  console.log(vendor === 'claude' ? '2.1.285 (Claude Code)' : 'codex-cli 0.159.2');
+  console.log(vendor === 'claude' ? '2.1.285 (Claude Code)' : 'codex-cli 0.177.1');
   process.exit(0);
 }
 const home = vendor === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME;

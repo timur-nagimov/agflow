@@ -1533,7 +1533,7 @@ Each removal runs on a daily timer outside the tick:
    - one canonical absolute path (a realpath without a trailing slash) per vendor home.
 3. **Vendor binaries.** The runner installs its own pinned vendor binaries into `~/.agflow/runner/vendor/<vendor>/<version>/` and checks `--version`. The owner's own installs are never used or changed.
    - **Claude:** the `claude` file of `@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.285`. Its sha256 must equal the SDK's `manifest.json` `platforms.darwin-arm64.checksum`.
-   - **Codex:** there is no separate platform package. The runner downloads `@openai/codex@0.159.2-darwin-arm64` and copies its whole `vendor/aarch64-apple-darwin/` directory to `~/.agflow/runner/vendor/codex/0.159.2/`. The binary needs that layout: its bundled `rg` (`codex-path/`) and the code-mode host (`bin/codex-code-mode-host`).
+   - **Codex:** there is no separate platform package. The runner downloads `@openai/codex@0.177.1-darwin-arm64` and copies its whole `vendor/aarch64-apple-darwin/` directory to `~/.agflow/runner/vendor/codex/0.177.1/`. The binary needs that layout: its bundled `rg` (`codex-path/`) and the code-mode host (`bin/codex-code-mode-host`).
    - **Pins.** `VENDOR_PINS` in `packages/runner/src/vendor/pins.ts` is the one place for each vendor's version, package and integrity: the tarball's sha512 and, for Claude, the binary's sha256 copied from the SDK's `manifest.json` (a test checks that they still match). `vendorBinary(vendor, version)` gives `vendor/claude/<version>/claude` and `vendor/codex/<version>/bin/codex`. M2 pins darwin-arm64; on other platforms preflight reports "unsupported platform".
    - `setup` and `install` install missing pins, which is also the upgrade path. `start` never downloads: a missing pinned binary makes preflight report "binary missing".
 4. **Claude login.** Runs `CLAUDE_CONFIG_DIR=<path> <runner claude> auth login --claudeai` from an empty temporary directory, then requires `auth status --json` to show a subscription.
@@ -1964,7 +1964,7 @@ query({
 
 ### 9.1 Process and preflight
 
-- **Binary.** The runner's own native binary, `~/.agflow/runner/vendor/codex/0.159.2/bin/codex`, inside the copied package layout (section 7.1), so the bundled `rg` stays on commands' `PATH` and Code Mode finds `codex-code-mode-host`. No `CODEX_MANAGED_*` variables are set; they only feed install diagnostics. This keeps Node out of the agent's process chain.
+- **Binary.** The runner's own native binary, `~/.agflow/runner/vendor/codex/0.177.1/bin/codex`, inside the copied package layout (section 7.1), so the bundled `rg` stays on commands' `PATH` and Code Mode finds `codex-code-mode-host`. No `CODEX_MANAGED_*` variables are set; they only feed install diagnostics. This keeps Node out of the agent's process chain.
 - **Protocol types** are generated with `codex app-server generate-ts` for the pin and committed under `packages/runner/src/adapters/codex/protocol/`.
 - **Flags.** `codex app-server --disable hooks --disable apps --disable plugins --disable remote_plugin -c features.shell_snapshot=false -c allow_login_shell=false`, with `CODEX_HOME` set to the runner's home and `HOME` to `homes/codex-user`.
 - **Preflight** (zero-model):
