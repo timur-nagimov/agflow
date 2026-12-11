@@ -193,7 +193,9 @@ describe('dispatch', () => {
       [other, runnerId, 'claude'],
     ]);
     const reason = () => withWaitReason(ctx, getTask(ctx, file as string)).waitReason;
-    expect(reason()).toBe(`its owned paths overlap those of ${dir}: it starts once no task without an overlap is waiting`);
+    expect(reason()).toBe(
+      `its owned paths overlap those of ${dir}: it starts once no task without an overlap is waiting`,
+    );
     // The dir now holds its paths, which no longer keeps the file out: with the cap back, it waits only for a runner.
     tx(ctx, () => setWorkerTarget(ctx, ctx.config.maxWorkers));
     expect(tick(ctx)).toEqual([]);

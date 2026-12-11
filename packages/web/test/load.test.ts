@@ -117,7 +117,7 @@ describe('the Load page', () => {
   test('the strip shows workers running of the cap, the ready tasks and the free slots', () => {
     const load: HubLoad = { now: NOW, accounts: [account()], project: project() };
     expect(stripNumbers(load)).toEqual({ workers: '2/4', ready: 3, dispatchable: 1, idle: 2 });
-    // The lead's target does not change it: the Load page shows the target.
+    // The worker target does not change it: the Load page shows the target.
     const targeted = { ...load, project: project({ workers: { running: 1, target: 2, cap: 4 } }) };
     expect(stripNumbers(targeted).workers).toBe('1/4');
   });

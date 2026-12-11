@@ -659,7 +659,7 @@ export interface AccountLoad {
 
 /** The project's numbers on the Load page. Ages and time left are as of HubLoad.now. */
 export interface ProjectLoad {
-  /** Runner workers that take a slot; the lead's target (null for none); AGFLOW_MAX_WORKERS. */
+  /** Runner workers that take a slot; the worker target people set (null for none); AGFLOW_MAX_WORKERS. */
   workers: { running: number; target: number | null; cap: number };
   /**
    * The slots of the runners that can take a worker, now or once a slot frees (online, not draining, git ready, with a
