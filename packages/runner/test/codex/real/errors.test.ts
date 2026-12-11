@@ -199,8 +199,10 @@ describe.skipIf(bin === null)('the real app-server: approvals', () => {
     expect(await log.next('turn_ended')).toMatchObject({ outcome: 'completed' });
     expect(log.of('turn_started')).toHaveLength(1);
     expect(log.of('text').at(-1)?.text).toBe('Understood, staying inside the clone.');
+    // The model gets the exec cell's output with the note. 0.159.2 finished the cell first, with the rejection;
+    // 0.177.1 yields a cell that is still running as soon as the steered note arrives, so the note can come first.
     expect(h.provider.requests.flatMap((request) => request.toolOutputs).map((output) => output.output)).toContainEqual(
-      expect.stringContaining('rejected by user'),
+      expect.stringMatching(/rejected by user|^Script running with cell ID/),
     );
     // The runner's own answer is no withdrawal.
     expect(log.of('approval_void')).toEqual([]);
@@ -272,13 +274,14 @@ describe.skipIf(bin === null)('the real app-server: approvals', () => {
     await session.interrupt();
     expect(await log.next('approval_void')).toEqual({ type: 'approval_void', approvalId: asked.approvalId });
     expect(await log.next('turn_ended')).toMatchObject({ outcome: 'interrupted', toolCalls: 1 });
-    // Codex never completes the command it asked about: the turn's end ends it, before turn_ended.
+    // 0.177.1 completes the command it asked about as declined, before turn_ended. (0.159.2 never completed it, and
+    // the turn's end ended it, not denied.)
     const [command] = log.of('tool_started');
     expect(log.of('tool_started')).toEqual([
       expect.objectContaining({ name: 'exec_command', command: `touch ${marker}` }),
     ]);
     expect(log.events.filter((event) => event.type === 'tool_ended' || event.type === 'turn_ended')).toEqual([
-      { type: 'tool_ended', toolId: command!.toolId, ok: false, denied: false, terminal: null, hubUnreachable: false },
+      { type: 'tool_ended', toolId: command!.toolId, ok: false, denied: true, terminal: null, hubUnreachable: false },
       expect.objectContaining({ type: 'turn_ended' }),
     ]);
     expect(await session.answerApproval(asked.approvalId, 'approve', null)).toBe(false);

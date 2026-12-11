@@ -6,6 +6,7 @@ import { reply, rules, toolSurface } from '@agflow/testkit/src/codex/index';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BRIDGE_UNNAMED_TOOLS } from '../../../src/adapters/bridge-tools';
 import { CODEX_VERSION } from '../../../src/adapters/codex';
 import { codexToolsNote } from '../../../src/adapters/codex/config';
 import { until } from '../session-fixture';
@@ -13,7 +14,7 @@ import {
   type CodexHarness,
   DEFAULT_ORIGIN_FILES,
   EventLog,
-  REPO_SKILL_MARKER,
+  REPO_SKILL,
   smokeCodexBinary,
   startCodexHarness,
 } from './harness';
@@ -27,8 +28,11 @@ const fixture = JSON.parse(readFileSync(join(import.meta.dir, '..', 'fixtures', 
   described: string[];
   available: string[];
 };
-/** The agflow tools the worker's bridge serves, as the pinned slug offers them. */
-const agflowTools = fixture.available.filter((name) => name.startsWith('mcp__agflow__'));
+/** The agflow tools the worker's bridge serves and names, as the pinned slug offers them. */
+const unnamedTools = BRIDGE_UNNAMED_TOOLS.map((name) => `mcp__agflow__${name}`);
+const agflowTools = fixture.available.filter(
+  (name) => name.startsWith('mcp__agflow__') && !unnamedTools.includes(name),
+);
 
 const dirs: string[] = [];
 let h: CodexHarness | null = null;
@@ -93,8 +97,11 @@ describe.skipIf(bin === null)('the real app-server at start', () => {
         threadId: session.sessionRef,
         body,
       });
-      // The repo skill loads either way (design 9.2), and the skills check allowed it.
-      expect(JSON.stringify(h.provider.requests[0]!.body.input)).toContain(REPO_SKILL_MARKER);
+      // The repo skill loads either way (design 9.2), and the skills check allowed it: the skills list has the clone's
+      // skill root and the skill's entry under one of its roots.
+      const input = JSON.stringify(h.provider.requests[0]!.body.input);
+      expect(input).toContain(join(a.clone, '.codex', 'skills'));
+      expect(input).toMatch(new RegExp(`- ${REPO_SKILL}: \\(file: r\\d+/${REPO_SKILL}/SKILL\\.md\\)`));
       // Developer instructions retain the brief and role tools across compaction and resume.
       expect(h.provider.requests[0]!.instructions).toContain(a.launch.brief);
       expect(h.provider.requests[0]!.instructions).toContain(codexToolsNote(a.launch.bridge.tools));
@@ -144,6 +151,8 @@ describe.skipIf(bin === null)('the real app-server at start', () => {
     // deferred: not described in exec's text, but on the tools object and in ALL_TOOLS.
     expect(fixture.namespaces[0]?.tools).toContain('exec');
     expect(fixture.available).toEqual(expect.arrayContaining(['exec_command', 'write_stdin', 'apply_patch']));
+    // Every bridge serves the unnamed tools too (fetch_url), though no note names them.
+    expect(fixture.available).toEqual(expect.arrayContaining(unnamedTools));
     expect(agflowTools).toEqual(
       [
         'ack_messages',

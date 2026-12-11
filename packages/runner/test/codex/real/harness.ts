@@ -47,17 +47,20 @@ const PROJECT = 'codex-real';
 export const PROJECT_CODEX_CONFIG =
   '# The project\'s own Codex settings.\nmodel_reasoning_effort = "high"\nmodel_verbosity = "high"\n';
 
-/** A committed repo skill: an untrusted thread still loads it (design 9.2), and the skills check must allow it. */
-export const REPO_SKILL_MARKER = 'REPO-SKILL-MARKER';
+/**
+ * A committed repo skill: an untrusted thread still loads it (design 9.2), and the skills check must allow it. Codex
+ * 0.177.1 lists skills to the model by name and file only, so its name is what a request shows.
+ */
+export const REPO_SKILL = 'fixture-skill';
 
 export const DEFAULT_ORIGIN_FILES: Record<string, string> = {
   'README.md': '# Codex real-binary fixture\n',
   'src/app.txt': 'version 1\n',
   '.codex/config.toml': PROJECT_CODEX_CONFIG,
-  '.codex/skills/fixture-skill/SKILL.md': [
+  [`.codex/skills/${REPO_SKILL}/SKILL.md`]: [
     '---',
-    'name: fixture-skill',
-    `description: Marker skill ${REPO_SKILL_MARKER} for the real-binary checks.`,
+    `name: ${REPO_SKILL}`,
+    'description: Marker skill for the real-binary checks.',
     '---',
     '',
   ].join('\n'),

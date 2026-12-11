@@ -60,7 +60,8 @@ describe.skipIf(bin === null)('the real app-server lifecycle', () => {
   test('a delivery during a held response is steered into the turn and reaches the next provider request', async () => {
     h = await startCodexHarness(bin!, {
       handler: rules([
-        // The held reply is a command, so the turn samples again after it and carries the steered message.
+        // The held reply is a command. Codex 0.177.1 abandons a response still streaming when a steer arrives and
+        // samples again at once with the steered message, so the command never runs (0.159.2 ran it first).
         { marker: HOLD, toolOutputs: 0, reply: reply.hang(reply.shell({ cmd: 'echo first' })) },
         { marker: 'Mid-turn note', reply: reply.text('Noted.') },
       ]),
@@ -71,9 +72,10 @@ describe.skipIf(bin === null)('the real app-server lifecycle', () => {
     await session.send({ id: 'msg-2', text: 'Mid-turn note: keep the API stable.', authority: 'person' });
     expect(log.of('delivered')).toEqual([{ type: 'delivered', id: 'msg-2' }]);
     expect(log.of('acknowledged')).toEqual([]);
-    expect(h.provider.release()).toBe(1);
     const ended = await log.next('turn_ended');
-    expect(ended).toMatchObject({ outcome: 'completed', toolCalls: 1 });
+    expect(ended).toMatchObject({ outcome: 'completed', toolCalls: 0 });
+    // The held response was abandoned, not answered.
+    await until(() => h!.provider.requests[0]!.aborted, 10_000);
     expect(h.provider.requests.slice(1).map((request) => request.lastUserText)).toEqual([
       'Mid-turn note: keep the API stable.',
     ]);
