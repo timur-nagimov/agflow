@@ -17,4 +17,4 @@ export * from './stall';
 export * from './ladder';
 export * from './scheduling';
 
-export const AGFLOW_VERSION = '0.4.0';
+export const AGFLOW_VERSION = '0.4.1';
