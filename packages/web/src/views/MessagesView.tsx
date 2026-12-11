@@ -7,7 +7,9 @@ import { useHub } from '../hub';
 
 export function MessagesView({ to }: { to?: string }) {
   const { status, tasks } = useHub();
-  const messages = useData(() => api.messages({ limit: 300 }), [], {
+  const [limit, setLimit] = useState(200);
+  const messages = useData(() => api.messages({ limit }), [limit], {
+    keep: true,
     relevant: (event) => event.type.startsWith('message.'),
   });
   const agents = useData(() => api.agents(), [], { relevant: (event) => event.type.startsWith('agent.') });
@@ -45,7 +47,7 @@ export function MessagesView({ to }: { to?: string }) {
       <section className="card chat" ref={chat}>
         {messages.data ? (
           shown.length > 0 ? (
-            <MessageList messages={shown} />
+            <MessageList messages={shown} limit={limit} />
           ) : (
             <Empty title="No messages here yet">
               {filter === 'everything' ? 'Write to the lead below.' : `Nothing exchanged with ${targetLabel(filter)} yet.`}
@@ -57,6 +59,7 @@ export function MessagesView({ to }: { to?: string }) {
           <Loading />
         )}
       </section>
+      {messages.data?.length === limit && limit < 500 ? <button onClick={() => setLimit(Math.min(500, limit + 200))}>Show more</button> : null}
       <section className="card">
         <label className="inline composer-to">
           To

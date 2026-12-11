@@ -230,3 +230,15 @@ describe('approvals and the project', () => {
     ]);
   });
 });
+
+test('Knowledge reads the summary with retired rules and posts a batch retirement with a reason', async () => {
+  const payload = { rules: [{ id: 1, from: 'user:alice', to: 'all', body: 'Old rule', taskId: null, replyTo: null, standingRule: true, ruleActive: false, createdAt: 0 }], stats: { count: 0, characters: 0, shown: 0, lead: true } };
+  const hub = fakeHub(200, payload);
+  const api = createApi(hub.fetchFn);
+  expect(await api.ruleSummary()).toEqual(payload);
+  await api.retireRules([3, 5], 'Replaced by #6');
+  expect(hub.calls).toEqual([
+    { url: '/api/rules?includeRetired=true', method: 'GET', body: null, contentType: null },
+    { url: '/api/rules/retire', method: 'POST', body: '{"ids":[3,5],"reason":"Replaced by #6"}', contentType: 'application/json' },
+  ]);
+});

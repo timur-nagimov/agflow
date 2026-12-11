@@ -29,6 +29,8 @@ export const AGENT_ROUTES: readonly AgentRoute[] = [
   { method: 'GET', path: '/api/status', access: 'read' },
   { method: 'GET', path: '/api/search', access: 'read' },
   { method: 'GET', path: '/api/events', access: 'read' },
+  { method: 'GET', path: '/api/rules', access: 'read' },
+  { method: 'POST', path: '/api/rules/retire', access: 'lead' },
   { method: 'GET', path: '/api/tasks', access: 'read' },
   { method: 'GET', path: '/api/tasks/:id', access: 'read' },
   ...HOLDER_ACTIONS.map((action): AgentRoute => ({ method: 'POST', path: `/api/tasks/:id/${action}`, access: 'holder' })),

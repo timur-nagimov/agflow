@@ -3,6 +3,7 @@ import {
   type AgentRole,
   FetchGrantInputSchema,
   NewTaskSchema,
+  RetireRulesInputSchema,
   type Task,
   type TaskStatus,
   TargetSchema,
@@ -118,6 +119,23 @@ export function taskLine(task: Task): string {
 }
 
 export const lines = (parts: Array<string | false | null | undefined | 0>) => parts.filter(Boolean).join('\n');
+
+/** How many closed tasks list_tasks shows without a status filter. */
+export const CLOSED_LISTED = 20;
+const CLOSED: ReadonlySet<TaskStatus> = new Set(['merged', 'cancelled', 'failed']);
+
+/**
+ * What list_tasks shows without a status filter: every open task as the hub lists it, then the CLOSED_LISTED closed
+ * ones that changed last, newest first; older counts the closed tasks left out.
+ */
+export function defaultTaskList(tasks: readonly Task[]): { shown: Task[]; older: number } {
+  const closed = tasks.filter((task) => CLOSED.has(task.status)).sort((a, b) => b.updatedAt - a.updatedAt);
+  const open = tasks.filter((task) => !CLOSED.has(task.status));
+  return { shown: [...open, ...closed.slice(0, CLOSED_LISTED)], older: Math.max(0, closed.length - CLOSED_LISTED) };
+}
+
+/** The first 200 characters of a standing rule, as list_rules shows it. */
+const clipRule = (body: string): string => (body.length <= 200 ? body : `${body.slice(0, 200)}…`);
 
 /** submit's evidence, for live chats and runner workers alike. */
 export const evidenceInput = z
@@ -265,11 +283,15 @@ export const sharedTools: ToolDef[] = [
   ),
   defineTool(
     'list_tasks',
-    'List tasks, optionally filtered by status, for example ["ready"].',
+    `List tasks. Without status: every open task and the ${CLOSED_LISTED} newest closed ones (merged, cancelled, failed); pass status, for example ["ready"] or ["merged"], to list every match.`,
     { status: z.array(z.string()).max(15).optional() },
     async ({ status }, ctx) => {
       const { tasks } = await hub(ctx).tasks(status as TaskStatus[] | undefined);
-      return tasks.length > 0 ? tasks.map(taskLine).join('\n') : 'No tasks match.';
+      const { shown, older } = status?.length ? { shown: tasks, older: 0 } : defaultTaskList(tasks);
+      return lines([
+        shown.length > 0 ? shown.map(taskLine).join('\n') : 'No tasks match.',
+        older > 0 && `${older} older closed tasks are not listed; pass status to see them`,
+      ]);
     },
   ),
   defineTool('get_task', 'One task: contract, status, notes and recent messages.', { id: TaskIdSchema }, async ({ id }, ctx) => {
@@ -488,6 +510,29 @@ export const gitTools: ToolDef[] = [
 ];
 
 export const leadTools: ToolDef[] = [
+  defineTool(
+    'list_rules',
+    'Lead: every active standing rule, oldest first: its id, author, length and first 200 characters.',
+    {},
+    async (_args, ctx) => {
+      const { rules } = await asAgent(ctx).rules();
+      if (rules.length === 0) return 'No active standing rules.';
+      const characters = rules.reduce((sum, rule) => sum + rule.body.length, 0);
+      return lines([
+        `${rules.length} active standing rule(s), ${characters} characters:`,
+        ...rules.map((rule) => labelled(`#${rule.id} by ${rule.from} (${rule.body.length} characters):`, clipRule(rule.body))),
+      ]);
+    },
+  ),
+  defineTool(
+    'retire_rules',
+    "Lead: retire standing rules that agents wrote, giving the reason: ones your merged rules replace, or that no longer hold. People's rules stay with people: name those to them.",
+    RetireRulesInputSchema.shape,
+    async ({ ids, reason }, ctx) => {
+      await asAgent(ctx).retireRules(ids, reason);
+      return `Retired standing rule(s) ${[...new Set(ids)].map((id) => `#${id}`).join(', ')}.`;
+    },
+  ),
   defineTool(
     'fetch_submission',
     "Lead: get the submitted branch and head to review, with the runner's check of it when it ran one. Then git fetch origin <branch> and review FETCH_HEAD.",

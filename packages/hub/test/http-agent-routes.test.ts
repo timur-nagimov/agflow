@@ -11,6 +11,8 @@ const DESIGN_TABLE = [
   'GET /api/status',
   'GET /api/search',
   'GET /api/events',
+  'GET /api/rules',
+  'POST /api/rules/retire',
   'GET /api/tasks',
   'GET /api/tasks/:id',
   'POST /api/tasks/:id/progress',
@@ -54,7 +56,7 @@ function concrete(pattern: string): string {
 
 describe('the agent-token route allowlist', () => {
   test("the allowlist is exactly design 6.5's table", () => {
-    expect(DESIGN_TABLE).toHaveLength(39);
+    expect(DESIGN_TABLE).toHaveLength(41);
     expect(AGENT_ROUTES.map((route) => `${route.method} ${route.path}`).sort()).toEqual([...DESIGN_TABLE].sort());
   });
 
@@ -200,6 +202,7 @@ describe('the agent-token route allowlist', () => {
       ['POST', '/api/tasks/:id/reject'],
       ['POST', '/api/tasks/:id/unblock'],
       ['POST', '/api/tasks/:id/merged'],
+      ['POST', '/api/rules/retire'],
       ['POST', '/api/goal/notes'],
       ['POST', '/api/staffing'],
       ['POST', '/api/agents/:id/stop'],

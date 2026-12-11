@@ -610,6 +610,8 @@ export function describeEvent(event: HubEvent): string {
   const d = event.data;
   if (isM2Type(event.type)) return M2_SENTENCES[event.type](d, by, on, event);
   switch (event.type) {
+    case 'lead.rules_nudged':
+      return `Asked the lead to compact ${String(d.count)} standing rules (${String(d.characters)} characters; ${String(d.shown)} shown in its brief)`;
     case 'task.created':
       return `${by} created ${on} “${text(d.title)}”`;
     case 'task.updated':
@@ -660,7 +662,7 @@ export function describeEvent(event: HubEvent): string {
     case 'message.acknowledged':
       return `${by} acknowledged ${count(d.ids, 'message')}`;
     case 'rule.removed':
-      return `${by} removed standing rule #${String(d.id)}`;
+      return `${by} retired standing rule #${String(d.id)}${d.reason ? `: ${text(d.reason)}` : ''}`;
     case 'project.paused':
       return `${by} paused the project`;
     case 'project.resumed':
