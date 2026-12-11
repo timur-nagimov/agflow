@@ -1,7 +1,9 @@
 {
   "configRequirements/read": {
+    "supportsIndependentSpeedModes": true,
     "requirements": {
       "modelProvider": null,
+      "allowedModelProviders": null,
       "modelProviders": null,
       "allowedLoginMethods": [
         "api",
@@ -24,6 +26,7 @@
       "allowBrowserAndComputerUse": null,
       "allowAppshots": null,
       "allowRemoteControl": false,
+      "allowLocal": true,
       "computerUse": null,
       "browserUse": null,
       "inAppBrowser": null,
@@ -42,7 +45,8 @@
       "modelCatalogJson": null,
       "checkForUpdateOnStartup": null,
       "allowLoginShell": null,
-      "feedback": null
+      "feedback": null,
+      "otel": null
     }
   },
   "config/read": {
@@ -75,84 +79,19 @@
       "browser_use": null,
       "computer_use": null,
       "desktop": null,
-      "mcp_servers": {},
-      "background_terminal_max_timeout": 300000,
-      "oss_provider": null,
-      "history": {
-        "persistence": "save-all",
-        "max_bytes": null
-      },
-      "disable_paste_burst": null,
-      "otel": null,
-      "include_collaboration_mode_instructions": true,
-      "features": {
-        "network_proxy": null,
-        "apps": false,
-        "hooks": false,
-        "plugins": false,
-        "remote_plugin": false,
-        "shell_snapshot": false,
-        "api_key_model_discovery": false,
-        "auth_elicitation": true,
-        "background_paginated_rollout_migration": false,
-        "codex_apps_mcp_2026_07_28": false,
-        "mcp_2026_07_28": false,
-        "memories": false,
-        "mentions_v2": true,
-        "remote_control": false,
-        "tool_suggest": true,
-        "windows_sandbox_service": false
-      },
-      "auto_review": null,
-      "cloud": null,
-      "apps_mcp_product_sku": null,
-      "projects": null,
-      "tui": null,
-      "permissions": null,
-      "model_post_turn_compact_threshold_percent": null,
-      "notice": null,
-      "default_permissions": null,
-      "model_catalog_json": null,
-      "plugins": {},
-      "include_environment_context": true,
-      "hooks": null,
-      "feedback": {
-        "enabled": false
-      },
-      "experimental_realtime_ws_model": null,
       "suppress_unstable_features_warning": null,
-      "plan_mode_reasoning_effort": null,
-      "goals": null,
-      "include_permissions_instructions": true,
-      "profiles": {},
-      "cli_auth_credentials_store": "file",
-      "project_doc_fallback_filenames": [],
       "experimental_realtime_ws_startup_context": null,
-      "show_raw_agent_reasoning": null,
-      "chatgpt_base_url": "https://chatgpt.com/backend-api/",
-      "orchestrator": null,
-      "include_apps_instructions": true,
-      "mcp_oauth_callback_port": null,
-      "experimental_realtime_ws_base_url": null,
-      "responses_api_metadata": null,
-      "experimental_thread_store": null,
-      "memories": null,
-      "project_root_markers": [
-        ".git"
-      ],
-      "thread_unload_delay_secs": null,
-      "audio": null,
-      "windows": null,
-      "log_dir": null,
-      "hide_agent_reasoning": false,
-      "mcp_optional_startup_grace_ms": null,
-      "experimental_thread_store_endpoint": null,
-      "check_for_update_on_startup": null,
-      "mcp_oauth_credentials_store": "auto",
-      "realtime": null,
+      "js_repl_node_path": null,
       "allow_symlinked_codex_home": null,
-      "sqlite_home": null,
-      "skills": null,
+      "ghost_snapshot": null,
+      "experimental_compact_prompt_file": null,
+      "project_doc_max_bytes": 32768,
+      "background_terminal_max_timeout": 300000,
+      "experimental_realtime_webrtc_call_base_url": null,
+      "check_for_update_on_startup": null,
+      "cloud": null,
+      "experimental_use_unified_exec_tool": null,
+      "apps_mcp_product_sku": null,
       "shell_environment_policy": {
         "inherit": null,
         "ignore_default_excludes": null,
@@ -162,37 +101,111 @@
         "filters": null,
         "experimental_use_profile": null
       },
-      "js_repl_node_module_dirs": null,
-      "tool_output_token_limit": null,
-      "project_doc_max_bytes": 32768,
-      "personality": null,
-      "experimental_realtime_ws_backend_prompt": null,
-      "file_opener": "vscode",
-      "agents": null,
-      "model_providers": {},
-      "ghost_snapshot": null,
-      "experimental_realtime_webrtc_call_base_url": null,
-      "notify": null,
-      "mcp_oauth_callback_url": null,
-      "js_repl_node_path": null,
-      "experimental_compact_prompt_file": null,
-      "mcp_enterprise_managed_auth": null,
-      "allow_login_shell": false,
-      "experimental_realtime_start_instructions": null,
-      "openai_base_url": null,
+      "hooks": null,
+      "project_root_markers": [
+        ".git"
+      ],
+      "oss_provider": null,
+      "memories": null,
+      "responses_api_metadata": null,
       "marketplaces": {},
-      "experimental_use_unified_exec_tool": null,
+      "model_post_turn_compact_threshold_percent": null,
+      "hide_agent_reasoning": false,
+      "mcp_servers": {},
+      "log_dir": null,
+      "include_apps_instructions": true,
+      "js_repl_node_module_dirs": null,
+      "permissions": null,
+      "experimental_realtime_start_instructions": null,
       "tool_suggest": null,
       "model_instructions_file": null,
-      "profile": null
+      "include_permissions_instructions": true,
+      "tui": null,
+      "plugins": {
+        "sites@openai-curated-remote": {
+          "enabled": false
+        }
+      },
+      "windows": null,
+      "realtime": null,
+      "include_environment_context_time": true,
+      "notice": null,
+      "tool_output_token_limit": null,
+      "otel": null,
+      "auto_review": null,
+      "include_collaboration_mode_instructions": true,
+      "plan_mode_reasoning_effort": null,
+      "history": {
+        "persistence": "save-all",
+        "max_bytes": null
+      },
+      "default_permissions": null,
+      "mcp_optional_startup_grace_ms": null,
+      "show_raw_agent_reasoning": null,
+      "goals": null,
+      "cli_auth_credentials_store": "file",
+      "rollout_trace": null,
+      "include_environment_context": true,
+      "model_catalog_json": null,
+      "project_doc_fallback_filenames": [],
+      "chatgpt_base_url": "https://chatgpt.com/backend-api/",
+      "experimental_realtime_ws_backend_prompt": null,
+      "profile": null,
+      "experimental_thread_store_endpoint": null,
+      "disable_paste_burst": null,
+      "personality": null,
+      "audio": null,
+      "file_opener": "vscode",
+      "openai_base_url": null,
+      "experimental_thread_store": null,
+      "code_mode": null,
+      "orchestrator": null,
+      "mcp_oauth_credentials_store": "auto",
+      "mcp_oauth_callback_port": null,
+      "experimental_realtime_ws_base_url": null,
+      "mcp_enterprise_managed_auth": null,
+      "skills": null,
+      "profiles": {},
+      "experimental_realtime_ws_model": null,
+      "sqlite_home": null,
+      "notify": null,
+      "agents": null,
+      "feedback": {
+        "enabled": false
+      },
+      "features": {
+        "network_proxy": null,
+        "apps": false,
+        "hooks": false,
+        "plugins": false,
+        "remote_plugin": false,
+        "shell_snapshot": false,
+        "api_key_cyber_access_programs": true,
+        "api_key_model_discovery": true,
+        "auth_elicitation": true,
+        "background_paginated_rollout_migration": false,
+        "codex_apps_mcp_2026_07_28": false,
+        "daybreak_program_propagation": false,
+        "mcp_2026_07_28": false,
+        "mcp_connection_sharing": true,
+        "mcp_lazy_stdio_startup": true,
+        "mcp_shared_repl_cwd": true,
+        "memories": false,
+        "mentions_v2": true,
+        "realtime_frames_local": false,
+        "remote_control": false,
+        "tool_suggest": true,
+        "windows_sandbox_service": false
+      },
+      "mcp_oauth_callback_url": null,
+      "allow_login_shell": false,
+      "model_providers": {},
+      "projects": null,
+      "responses": null,
+      "daybreak": null,
+      "thread_unload_delay_secs": null
     },
     "origins": {
-      "features.plugins": {
-        "name": {
-          "type": "sessionFlags"
-        },
-        "version": "sha256:d47f87f47edd070b61fec7c22bd77f058fe6b30812b948a6e4fac1acafcd7b28"
-      },
       "features.hooks": {
         "name": {
           "type": "sessionFlags"
@@ -205,13 +218,25 @@
         },
         "version": "sha256:d47f87f47edd070b61fec7c22bd77f058fe6b30812b948a6e4fac1acafcd7b28"
       },
+      "analytics.enabled": {
+        "name": {
+          "type": "legacyManagedConfigTomlFromMdm"
+        },
+        "version": "sha256:7ec993a58affb2c4dc190422b10a783e00f0750026b66d840be47f2a8c3d1cc4"
+      },
       "feedback.enabled": {
         "name": {
           "type": "legacyManagedConfigTomlFromMdm"
         },
-        "version": "sha256:ebae05b01e67547947deb9495ec852e063a45d02e280937b3255e87d5781a527"
+        "version": "sha256:7ec993a58affb2c4dc190422b10a783e00f0750026b66d840be47f2a8c3d1cc4"
       },
-      "features.apps": {
+      "plugins.sites@openai-curated-remote.enabled": {
+        "name": {
+          "type": "legacyManagedConfigTomlFromMdm"
+        },
+        "version": "sha256:7ec993a58affb2c4dc190422b10a783e00f0750026b66d840be47f2a8c3d1cc4"
+      },
+      "allow_login_shell": {
         "name": {
           "type": "sessionFlags"
         },
@@ -223,17 +248,17 @@
         },
         "version": "sha256:d47f87f47edd070b61fec7c22bd77f058fe6b30812b948a6e4fac1acafcd7b28"
       },
-      "allow_login_shell": {
+      "features.plugins": {
         "name": {
           "type": "sessionFlags"
         },
         "version": "sha256:d47f87f47edd070b61fec7c22bd77f058fe6b30812b948a6e4fac1acafcd7b28"
       },
-      "analytics.enabled": {
+      "features.apps": {
         "name": {
-          "type": "legacyManagedConfigTomlFromMdm"
+          "type": "sessionFlags"
         },
-        "version": "sha256:ebae05b01e67547947deb9495ec852e063a45d02e280937b3255e87d5781a527"
+        "version": "sha256:d47f87f47edd070b61fec7c22bd77f058fe6b30812b948a6e4fac1acafcd7b28"
       }
     },
     "layers": [
@@ -241,13 +266,18 @@
         "name": {
           "type": "legacyManagedConfigTomlFromMdm"
         },
-        "version": "sha256:ebae05b01e67547947deb9495ec852e063a45d02e280937b3255e87d5781a527",
+        "version": "sha256:7ec993a58affb2c4dc190422b10a783e00f0750026b66d840be47f2a8c3d1cc4",
         "config": {
           "analytics": {
             "enabled": false
           },
           "feedback": {
             "enabled": false
+          },
+          "plugins": {
+            "sites@openai-curated-remote": {
+              "enabled": false
+            }
           }
         }
       },
@@ -270,7 +300,7 @@
       {
         "name": {
           "type": "user",
-          "file": "/private/var/folders/1s/pzpgw10j22z7x5f6xgc98jdh0000gn/T/m2e-record-preflight-JXPkSb/codex-home/config.toml",
+          "file": "/private/tmp/agflow-codex0177-probe/mdm/home-ivEcK8/config.toml",
           "profile": null
         },
         "version": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",

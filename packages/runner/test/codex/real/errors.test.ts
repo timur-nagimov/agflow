@@ -272,13 +272,14 @@ describe.skipIf(bin === null)('the real app-server: approvals', () => {
     await session.interrupt();
     expect(await log.next('approval_void')).toEqual({ type: 'approval_void', approvalId: asked.approvalId });
     expect(await log.next('turn_ended')).toMatchObject({ outcome: 'interrupted', toolCalls: 1 });
-    // Codex never completes the command it asked about: the turn's end ends it, before turn_ended.
+    // 0.177.1 completes the command it asked about as declined, before turn_ended. (0.159.2 never completed it, and
+    // the turn's end ended it, not denied.)
     const [command] = log.of('tool_started');
     expect(log.of('tool_started')).toEqual([
       expect.objectContaining({ name: 'exec_command', command: `touch ${marker}` }),
     ]);
     expect(log.events.filter((event) => event.type === 'tool_ended' || event.type === 'turn_ended')).toEqual([
-      { type: 'tool_ended', toolId: command!.toolId, ok: false, denied: false, terminal: null, hubUnreachable: false },
+      { type: 'tool_ended', toolId: command!.toolId, ok: false, denied: true, terminal: null, hubUnreachable: false },
       expect.objectContaining({ type: 'turn_ended' }),
     ]);
     expect(await session.answerApproval(asked.approvalId, 'approve', null)).toBe(false);

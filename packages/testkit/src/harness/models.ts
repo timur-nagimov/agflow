@@ -117,7 +117,7 @@ function claudeText(request: AnthropicRequest): string {
   return join(parts);
 }
 
-/** Codex 0.159.2 sends no top-level instructions: its base prompt and the brief are developer messages. */
+/** Codex (0.159.2, 0.177.1) sends no top-level instructions: its base prompt and the brief are developer messages. */
 function codexText(request: ResponsesRequest): string {
   const parts: string[] = [];
   const input = Array.isArray(request.body.input) ? (request.body.input as unknown[]) : [];

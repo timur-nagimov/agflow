@@ -119,7 +119,7 @@ describe('CodexAdapter', () => {
       bin,
       codexScenario({
         answers: {
-          'configRequirements/read': { result: { requirements: null } },
+          'configRequirements/read': { result: { supportsIndependentSpeedModes: true, requirements: null } },
           'config/read': { error: { code: -32600, message: 'unavailable' } },
           'mcpServerStatus/list': { result: mcp([]) },
           'skills/list': { result: skills('system') },

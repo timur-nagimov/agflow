@@ -60,7 +60,7 @@ function versionStub(path: string, version: string): string {
 
 describe('CODEX_VERSION', () => {
   test('is the Codex version of VENDOR_PINS', () => {
-    expect(CODEX_VERSION).toBe('0.159.2');
+    expect(CODEX_VERSION).toBe('0.177.1');
     expect(CODEX_VERSION).toBe(VENDOR_PINS['darwin-arm64']?.codex.version as string);
   });
 });
@@ -68,27 +68,27 @@ describe('CODEX_VERSION', () => {
 describe('codexBinaryVersion', () => {
   test('parses the version a binary prints', async () => {
     const dir = tempDir();
-    expect(await codexBinaryVersion(versionStub(join(dir, 'codex'), '0.159.2'))).toBe('0.159.2');
+    expect(await codexBinaryVersion(versionStub(join(dir, 'codex'), '0.177.1'))).toBe('0.177.1');
     expect(await codexBinaryVersion(versionStub(join(dir, 'older'), '0.150.0'))).toBe('0.150.0');
   });
 
   test('passes --version and nothing else', async () => {
     const dir = tempDir();
-    const bin = script(join(dir, 'codex'), `[ "$*" = "--version" ] && echo "codex-cli 0.159.2"`);
-    expect(await codexBinaryVersion(bin)).toBe('0.159.2');
+    const bin = script(join(dir, 'codex'), `[ "$*" = "--version" ] && echo "codex-cli 0.177.1"`);
+    expect(await codexBinaryVersion(bin)).toBe('0.177.1');
   });
 
   test('gives null for a missing, non-executable, slow or failing binary and for other output', async () => {
     const dir = tempDir();
     expect(await codexBinaryVersion(join(dir, 'missing'))).toBeNull();
     const plain = join(dir, 'plain');
-    writeFileSync(plain, '#!/bin/sh\necho "codex-cli 0.159.2"\n');
+    writeFileSync(plain, '#!/bin/sh\necho "codex-cli 0.177.1"\n');
     expect(await codexBinaryVersion(plain)).toBeNull();
     const started = Date.now();
-    const slow = script(join(dir, 'slow'), 'sleep 5; echo "codex-cli 0.159.2"');
+    const slow = script(join(dir, 'slow'), 'sleep 5; echo "codex-cli 0.177.1"');
     expect(await codexBinaryVersion(slow, { timeoutMs: 200 })).toBeNull();
     expect(Date.now() - started).toBeLessThan(3_000);
-    expect(await codexBinaryVersion(script(join(dir, 'fails'), 'echo "codex-cli 0.159.2"; exit 1'))).toBeNull();
+    expect(await codexBinaryVersion(script(join(dir, 'fails'), 'echo "codex-cli 0.177.1"; exit 1'))).toBeNull();
     expect(await codexBinaryVersion(script(join(dir, 'other'), 'echo "2.1.285 (Claude Code)"'))).toBeNull();
     expect(await codexBinaryVersion(dir)).toBeNull();
   });
@@ -99,9 +99,9 @@ describe('codexBinaryVersion', () => {
     const record = join(dir, 'record');
     const bin = script(
       join(dir, 'codex'),
-      `[ -d "$CODEX_HOME" ] && [ -d "$HOME" ] && echo "$CODEX_HOME|$HOME" > "${record}"; echo "codex-cli 0.159.2"`,
+      `[ -d "$CODEX_HOME" ] && [ -d "$HOME" ] && echo "$CODEX_HOME|$HOME" > "${record}"; echo "codex-cli 0.177.1"`,
     );
-    expect(await codexBinaryVersion(bin)).toBe('0.159.2');
+    expect(await codexBinaryVersion(bin)).toBe('0.177.1');
     const [codexHome, home] = readFileSync(record, 'utf8').trim().split('|') as [string, string];
     for (const value of [codexHome, home]) {
       expect(value).not.toBe(homedir());
@@ -114,9 +114,9 @@ describe('codexBinaryVersion', () => {
   test('runs with the homes it is given and leaves them in place', async () => {
     const dir = tempDir();
     const record = join(dir, 'record');
-    const bin = script(join(dir, 'codex'), `echo "$CODEX_HOME|$HOME" > "${record}"; echo "codex-cli 0.159.2"`);
+    const bin = script(join(dir, 'codex'), `echo "$CODEX_HOME|$HOME" > "${record}"; echo "codex-cli 0.177.1"`);
     const homes = { codex: mkdirp(join(dir, 'codex-home')), user: mkdirp(join(dir, 'codex-user')) };
-    expect(await codexBinaryVersion(bin, { homes })).toBe('0.159.2');
+    expect(await codexBinaryVersion(bin, { homes })).toBe('0.177.1');
     expect(readFileSync(record, 'utf8').trim()).toBe(`${homes.codex}|${homes.user}`);
     expect(existsSync(homes.codex) && existsSync(homes.user)).toBe(true);
   });
@@ -124,7 +124,7 @@ describe('codexBinaryVersion', () => {
   test('bounds the wait for the output: a helper holding stdout is killed with the group', async () => {
     const dir = tempDir();
     const pidFile = join(dir, 'helper.pid');
-    const bin = script(join(dir, 'codex'), `sleep 8 & echo $! > "${pidFile}"; echo "codex-cli 0.159.2"`);
+    const bin = script(join(dir, 'codex'), `sleep 8 & echo $! > "${pidFile}"; echo "codex-cli 0.177.1"`);
     // The bound leaves room for macOS's first-run scan of the new script.
     const started = Date.now();
     expect(await codexBinaryVersion(bin, { timeoutMs: 2_000 })).toBeNull();
@@ -136,7 +136,7 @@ describe('codexBinaryVersion', () => {
 
   test('bounds the output it keeps: endless output gives null without growing memory', async () => {
     const dir = tempDir();
-    const bin = script(join(dir, 'codex'), 'exec yes "codex-cli 0.159.2"');
+    const bin = script(join(dir, 'codex'), 'exec yes "codex-cli 0.177.1"');
     const before = process.memoryUsage().rss;
     const started = Date.now();
     expect(await codexBinaryVersion(bin, { timeoutMs: 2_000 })).toBeNull();
@@ -248,7 +248,7 @@ describe('ownerCodexVersion', () => {
     // A script that is not the npm wrapper could be anything, Node included, so it is never run.
     const other = join(dir, 'other');
     const marker = join(dir, 'other-ran');
-    script(join(other, 'codex'), `touch "${marker}"; echo "codex-cli 0.159.2"`);
+    script(join(other, 'codex'), `touch "${marker}"; echo "codex-cli 0.177.1"`);
     expect(await ownerCodexVersion({ env: { PATH: other }, ...darwin })).toBeNull();
     expect(existsSync(marker)).toBe(false);
   });

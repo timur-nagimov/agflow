@@ -19,7 +19,8 @@ import {
 type Env = Record<string, string | undefined>;
 type Pin = ClaudePin | CodexPin;
 
-// The real tarballs unpack to 224 and 332 MB, so the bound only catches a stalled download on a slow network.
+// The darwin-arm64 tarballs unpack to 224 MB (Claude) and 372 MB (Codex 0.177.1), so the bound only catches a stalled
+// download on a slow network.
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 
 export class VendorInstallError extends Error {

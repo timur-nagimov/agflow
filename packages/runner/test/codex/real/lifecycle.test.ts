@@ -71,9 +71,15 @@ describe.skipIf(bin === null)('the real app-server lifecycle', () => {
     await session.send({ id: 'msg-2', text: 'Mid-turn note: keep the API stable.', authority: 'person' });
     expect(log.of('delivered')).toEqual([{ type: 'delivered', id: 'msg-2' }]);
     expect(log.of('acknowledged')).toEqual([]);
+    // The steer waits for the response in flight: with Codex's instant_interrupt (on by default since 0.177.1) it
+    // would abort it and sample again, discarding the response. appServerArgs turns that off.
+    await Bun.sleep(1_000);
+    expect(h.provider.requests).toHaveLength(1);
+    expect(h.provider.requests[0]!.aborted).toBe(false);
     expect(h.provider.release()).toBe(1);
     const ended = await log.next('turn_ended');
     expect(ended).toMatchObject({ outcome: 'completed', toolCalls: 1 });
+    expect(h.provider.requests[0]!.aborted).toBe(false);
     expect(h.provider.requests.slice(1).map((request) => request.lastUserText)).toEqual([
       'Mid-turn note: keep the API stable.',
     ]);

@@ -471,8 +471,8 @@ export class CodexSession implements AgentSession {
         if (threadId === this.sessionRef) {
           this.turnCompleted(turn);
         } else if (turn.status !== 'inProgress') {
-          // A child turn interrupted with a command approval pending does not complete that item either, and its tools
-          // may count for no main turn: they end with their own turn.
+          // A child turn interrupted with a command approval pending may not complete that item either (0.159.2 did
+          // not), and its tools may count for no main turn: they end with their own turn.
           this.endOpenTools((tool) => tool.threadId === threadId && tool.turnId === turn.id);
         }
         return;
@@ -625,7 +625,8 @@ export class CodexSession implements AgentSession {
 
   /**
    * Ends the open tools of a turn that has ended: a main turn's end also ends the child tools that count for it. An
-   * interrupt with a command approval pending completes the turn without that command's item/completed.
+   * interrupt with a command approval pending completed the turn without that command's item/completed on 0.159.2;
+   * 0.177.1 completes the item declined first, and this ends whatever is still open.
    */
   private endOpenTools(ended: (tool: OpenTool) => boolean): void {
     for (const [key, tool] of this.tools) {

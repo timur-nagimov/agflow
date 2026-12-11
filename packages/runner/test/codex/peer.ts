@@ -1,7 +1,8 @@
 // The fake app-server for CI tests (design 15, "Unit (CI)"). CI has no Codex, so the adapter's tests run
 // fake-app-server.ts as a real child process behind a `codex` shim, which also exercises spawning, process groups,
 // stderr drains and exit codes. This file holds what tests use: the scenario, the shim writer, the record reader and
-// builders of the 0.159.2 messages recorded in the zero-model probes of 2026-10-28. The builders are typed by the
+// builders of the messages the pinned Codex sends, which reproduce the zero-model probes in probe-messages.json (first
+// recorded with 0.159.2 on 2026-10-28, recorded again with 0.177.1 on 2026-12-12). The builders are typed by the
 // generated protocol, so a re-pin that changes a shape fails the typecheck here too.
 import {
   chmodSync,
@@ -69,7 +70,7 @@ export type CrashSignal = 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGHUP' | 'SIGQUIT
 
 /**
  * What the peer does after an answer, in order. A server request's afterAnswer steps run once the client answers
- * it; by default that is serverRequest/resolved for the request, as 0.159.2 sends it, and [] sends nothing. A
+ * it; by default that is serverRequest/resolved for the request, as Codex sends it, and [] sends nothing. A
  * withdrawal (resolved before any answer, as after turn/interrupt) is an explicit notify step. spawnPipeHolder starts
  * `sleep 600` in the peer's process group with its stdout and stderr, so the pipes stay open after the peer exits
  * and only a group kill ends it; { detached: true } starts it in a group of its own, as an escaped process, so not
@@ -105,7 +106,7 @@ export interface CodexScenario {
   version: string;
   /** The thread the default thread/start creates. */
   threadId: string;
-  /** Lines written to stderr at start. The peer itself, like 0.159.2, writes nothing there on a normal start. */
+  /** Lines written to stderr at start. The peer itself, like Codex, writes nothing there on a normal start. */
   stderr: string[];
   /** Exit at start with this stderr line and code, after the stderr lines and before initialize is answered. */
   failBeforeInitialize: { stderr: string; code: number } | null;
@@ -119,12 +120,12 @@ export interface CodexScenario {
 /** runner.json's default Codex model, the pinned slug. */
 const FAKE_MODEL = 'gpt-6.1-sol';
 
-/** The thread id of the 2026-10-28 probe that the default thread/start reuses. */
-export const FAKE_THREAD_ID = '01a1834e-598f-77a1-bd86-8d6cd93820d0';
+/** The thread id of the 2026-12-12 escalation probe (0.177.1) that the default thread/start reuses. */
+export const FAKE_THREAD_ID = '01a266f5-f1df-7a42-a5eb-b64d1cb138b3';
 
 /** The id of the n-th turn the default turn/start opens in one run, counting from 1. */
 export function fakeTurnId(n: number): string {
-  return `01a1834e-59c1-7440-866e-${n.toString(16).padStart(12, '0')}`;
+  return `01a266f5-f3bc-7110-842b-${n.toString(16).padStart(12, '0')}`;
 }
 
 export function codexScenario(overrides: Partial<CodexScenario> = {}): CodexScenario {
@@ -377,12 +378,15 @@ function thread(options: {
     name: options.name ?? null,
     turns: options.turns ?? [],
   };
-  // 0.159.2 sends these too, beyond the generated type.
+  // 0.177.1 sends these too, beyond the generated type (0.159.2 sent all but attachedToThreadId and
+  // daybreakProgramPropagationEnrolled).
   return Object.assign(value, {
     environments: [{ environmentId: 'local', cwd: options.cwd, runtimeWorkspaceRoots: [options.cwd] }],
     extra: null,
+    attachedToThreadId: null,
     canAcceptDirectInput: true,
     daybreakEnabled: null,
+    daybreakProgramPropagationEnrolled: false,
   });
 }
 
@@ -443,6 +447,9 @@ function turn(options: {
   const items = options.items ?? [];
   return {
     id: options.id,
+    clientTurnId: null,
+    // 0.177.1 roots every turn it starts at itself.
+    rootTurnId: options.id,
     items,
     itemsView: items.length > 0 ? 'summary' : 'notLoaded',
     status: options.status,
@@ -462,11 +469,20 @@ function userMessageItem(text: string, id = 'user-1'): Item<'userMessage'> {
 }
 
 function agentMessageItem(text: string, id = 'msg_1'): Item<'agentMessage'> {
-  return { type: 'agentMessage', id, text, phase: null, memoryCitation: null, delivery: null, questions: null };
+  return {
+    type: 'agentMessage',
+    moderation: null,
+    id,
+    text,
+    phase: null,
+    memoryCitation: null,
+    delivery: null,
+    questions: null,
+  };
 }
 
 /**
- * A command as 0.159.2 reports it: command is the inner script wrapped in `<shell> -c '…'`, and commandActions
+ * A command as Codex reports it: command is the inner script wrapped in `<shell> -c '…'`, and commandActions
  * hold the inner script alone unless actions are given.
  */
 function commandExecutionItem(options: {
@@ -507,7 +523,7 @@ function innerScript(command: string): string {
   return quoted === undefined ? command : quoted.replaceAll("'\\''", "'");
 }
 
-/** The words of a script's first simple command, as 0.159.2 proposes them for an exec policy amendment. */
+/** The words of a script's first simple command, as 0.159.2 and 0.177.1 propose them for an exec policy amendment. */
 function firstCommandWords(script: string): string[] | null {
   const words = (script.split(/[;&|<>\n]/)[0] ?? '').trim().split(/\s+/).filter(Boolean);
   return words.length > 0 ? words : null;
@@ -523,7 +539,8 @@ function fileChangeItem(options: {
 
 /**
  * A call of an agflow bridge tool; result is its text answer. A bridge's error answer is status 'failed' with its
- * text in result and error null, as 0.159.2 reported `refused: dirty`; error is only for a call that got no answer.
+ * text in result and error null, as 0.159.2 reported `refused: dirty` and 0.177.1 a missing task; error is only for a
+ * call that got no answer.
  */
 function mcpToolCallItem(options: {
   id: string;
@@ -539,6 +556,7 @@ function mcpToolCallItem(options: {
     type: 'mcpToolCall',
     id: options.id,
     server: 'agflow',
+    environmentId: null,
     tool: options.tool,
     status,
     arguments: options.args,
@@ -582,12 +600,20 @@ function turnCompleted(threadId: string, value: Turn): Note<'turn/completed'> {
   return { method: 'turn/completed', params: { threadId, turn: value } };
 }
 
+/** 0.177.1 gives the item its own lifecycle times too: started, then completed or null. */
 function itemStarted(threadId: string, turnId: string, item: ThreadItem): Note<'item/started'> {
-  return { method: 'item/started', params: { item, threadId, turnId, startedAtMs: Date.now() } };
+  const now = Date.now();
+  const timed: ThreadItem = { ...item, startedAtMs: item.startedAtMs ?? now, completedAtMs: null };
+  return { method: 'item/started', params: { item: timed, threadId, turnId, startedAtMs: now } };
 }
 
 function itemCompleted(threadId: string, turnId: string, item: ThreadItem): Note<'item/completed'> {
-  return { method: 'item/completed', params: { item, threadId, turnId, completedAtMs: Date.now() } };
+  const now = Date.now();
+  const timed: ThreadItem = { ...item, startedAtMs: item.startedAtMs ?? now, completedAtMs: now };
+  return {
+    method: 'item/completed',
+    params: { item: timed, threadId, turnId, contentTokenCount: null, completedAtMs: now },
+  };
 }
 
 interface TokenCounts {
@@ -606,12 +632,15 @@ function tokens(counts: TokenCounts): TokenUsageBreakdown {
   };
 }
 
-/** total accumulates over the thread's requests and last is the latest request alone, as 0.159.2 reports them. */
+/**
+ * total accumulates over the thread's requests and last is the latest request alone, as 0.159.2 and 0.177.1 report
+ * them. The default window is the one 0.177.1 reports for the scripted provider's slug.
+ */
 function tokenUsageUpdated(
   threadId: string,
   turnId: string,
   usage: { total: TokenCounts; last: TokenCounts },
-  modelContextWindow: number | null = 258_400,
+  modelContextWindow: number | null = 475_000,
 ): Note<'thread/tokenUsage/updated'> {
   return {
     method: 'thread/tokenUsage/updated',
@@ -662,7 +691,7 @@ function warning(message: string, threadId: string | null = null): Note<'warning
 }
 
 /**
- * A command approval as 0.159.2 asks it: by default it proposes an exec policy amendment of the inner script's
+ * A command approval as Codex asks it: by default it proposes an exec policy amendment of the inner script's
  * first command and offers accept, accept with that amendment, and cancel.
  */
 function commandApprovalRequest(options: {
@@ -699,7 +728,7 @@ function commandApprovalRequest(options: {
   };
   return {
     method: 'item/commandExecution/requestApproval',
-    // 0.159.2 sends availableDecisions beyond the generated type.
+    // 0.159.2 and 0.177.1 send availableDecisions beyond the generated type.
     params: Object.assign(params, { availableDecisions: decisions }),
     ...(options.id === undefined ? {} : { id: options.id }),
   };
@@ -786,6 +815,7 @@ function elicitationRequest(options: {
       threadId: options.threadId,
       turnId: options.turnId,
       serverName: options.serverName,
+      environmentId: null,
       mode: 'form',
       _meta: null,
       message: options.message,
@@ -795,7 +825,7 @@ function elicitationRequest(options: {
   };
 }
 
-/** Builders of app-server 0.159.2 messages, in the shapes the probes recorded (test-only). */
+/** Builders of the pinned app-server's messages, in the shapes the probes recorded (test-only). */
 export const codexMessages = {
   initializeResult,
   thread,

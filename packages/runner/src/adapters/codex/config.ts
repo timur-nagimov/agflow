@@ -9,13 +9,17 @@ import type { AgentLaunch } from '../types';
 import type { ParamsOf } from './methods';
 import type { JsonValue } from './protocol/serde_json/JsonValue';
 
-// Disable ambient extensions and shell startup: commands must not source the owner's shell profile.
+// Disable ambient extensions and shell startup: commands must not source the owner's shell profile. instant_interrupt
+// (on by default since 0.177.1) would make every turn/steer abort the response in flight and sample again, discarding
+// it; with it off, steered input waits for that response, as on 0.159.2 (design 9.1). code_mode_interrupt stays on: it
+// only ends an interrupted turn's running cells.
 const APP_SERVER_ARGS = [
   'app-server',
   '--disable', 'hooks',
   '--disable', 'apps',
   '--disable', 'plugins',
   '--disable', 'remote_plugin',
+  '--disable', 'instant_interrupt',
   '-c', 'features.shell_snapshot=false',
   '-c', 'allow_login_shell=false',
 ];

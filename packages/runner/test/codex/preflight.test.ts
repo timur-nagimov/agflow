@@ -44,6 +44,7 @@ const mcp: ResultOf<'mcpServerStatus/list'> = {
       httpOrigin: null,
       serverInfo: null,
       serverCapabilities: null,
+      toolListMeta: null,
       tools: {},
       toolsError: null,
       resources: [],
@@ -97,7 +98,13 @@ const rateLimits: ResultOf<'account/rateLimits/read'> = {
 
 function answers(): ScriptedAnswers {
   return {
-    'account/read': { result: { account: { type: 'chatgpt', email, planType: 'plus' }, requiresOpenaiAuth: true } },
+    'account/read': {
+      result: {
+        account: { type: 'chatgpt', email, planType: 'plus', workspaceName: null },
+        userId: null,
+        requiresOpenaiAuth: true,
+      },
+    },
     'configRequirements/read': { result: recorded['configRequirements/read'] },
     'config/read': { result: recorded['config/read'] },
     'mcpServerStatus/list': { result: { data: [], nextCursor: null } },
@@ -168,11 +175,14 @@ async function probe(fixture: ReturnType<typeof setup>) {
 const blockedPolicy: ScriptedAnswers = {
   'configRequirements/read': {
     result: {
+      ...recorded['configRequirements/read'],
       requirements: { ...recorded['configRequirements/read'].requirements!, allowedSandboxModes: ['read-only'] },
     },
   },
 };
-const noAccount: ScriptedAnswers = { 'account/read': { result: { account: null, requiresOpenaiAuth: true } } };
+const noAccount: ScriptedAnswers = {
+  'account/read': { result: { account: null, userId: null, requiresOpenaiAuth: true } },
+};
 
 describe('runCodexPreflight', () => {
   test('returns only facts, quota and weakened; asks the preflight methods and ends the process', async () => {
@@ -399,6 +409,24 @@ describe('runCodexPreflight', () => {
       if (enabled) expect(argv[argv.indexOf('model_provider="scripted"') - 1]).toBe('-c');
       expect(existsSync(join(fixture.options.paths.homes.codex, 'config.toml'))).toBe(false);
     }
+  });
+
+  test("the managed provider list is checked against openai, or test mode's named provider", async () => {
+    const openaiOnly: ScriptedAnswers = {
+      'configRequirements/read': {
+        result: {
+          ...recorded['configRequirements/read'],
+          requirements: { ...recorded['configRequirements/read'].requirements!, allowedModelProviders: ['openai'] },
+        },
+      },
+    };
+    expect((await probe(setup(openaiOnly))).facts).toMatchObject({ ready: true, problem: null });
+    const fixture = setup(openaiOnly);
+    Object.assign(fixture.options, { codexConfig: { model_provider: 'scripted' }, skipAuthChecks: true });
+    expect((await probe(fixture)).facts).toMatchObject({
+      ready: false,
+      problem: 'managed policy does not allow the scripted model provider',
+    });
   });
 
   test('an owner version that fails to read is null and fails nothing', async () => {

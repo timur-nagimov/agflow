@@ -36,7 +36,15 @@ function setup(answers: ScriptedAnswers = {}, version = CODEX_VERSION): SessionF
 function startupStatus(threadId: string | null, name: string): ServerNotification {
   return {
     method: 'mcpServer/startupStatus/updated',
-    params: { threadId, name, status: 'starting', error: null, failureReason: null },
+    params: {
+      threadId,
+      name,
+      environmentId: null,
+      status: 'starting',
+      durationMs: null,
+      error: null,
+      failureReason: null,
+    },
   };
 }
 

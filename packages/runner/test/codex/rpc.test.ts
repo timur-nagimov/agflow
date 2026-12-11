@@ -71,6 +71,8 @@ const turnCompleted = (threadId: string, turnId: string): ServerNotification => 
     threadId,
     turn: {
       id: turnId,
+      clientTurnId: null,
+      rootTurnId: turnId,
       items: [],
       itemsView: 'notLoaded',
       status: 'completed',

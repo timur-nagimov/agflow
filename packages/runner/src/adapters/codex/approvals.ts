@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { AgentEvent } from '../types';
 import type { CodexServerRequestMethod, ResultOf } from './methods';
-import type { RequestPermissionProfile, ThreadItem } from './protocol/v2';
+import type { CommandExecutionApprovalKind, RequestPermissionProfile, ThreadItem } from './protocol/v2';
 
 type Approval = Pick<Extract<AgentEvent, { type: 'approval_request' }>, 'kind' | 'summary' | 'detail'>;
 export type ParsedApproval = Approval & {
@@ -47,9 +47,21 @@ function changeView(change: FileChange['changes'][number]): string {
 
 const identity = { threadId: z.string().min(1), turnId: z.string().min(1), itemId: z.string().min(1) };
 const optionalText = z.string().nullish();
+/** The command approval kinds the runner relays. A re-pin must place every new kind here or in UNRELAYED_KINDS. */
+const RELAYED_KINDS = ['command', 'writeStdin'] as const satisfies readonly CommandExecutionApprovalKind[];
+/**
+ * humanCommand (0.177.1) must be answered by a person, which the runner cannot promise: the lead or a rule may answer
+ * what it relays. app-server sends it only to a client that declared requiredHumanApproval at initialize, which the
+ * runner never does; one that came anyway does not parse, and is declined.
+ */
+const UNRELAYED_KINDS = ['humanCommand'] as const satisfies readonly CommandExecutionApprovalKind[];
+type Never<T extends never> = T;
+type CommandKindsPlaced = Never<
+  Exclude<CommandExecutionApprovalKind, (typeof RELAYED_KINDS)[number] | (typeof UNRELAYED_KINDS)[number]>
+>;
 const commandParams = z.object({
   ...identity,
-  kind: z.enum(['command', 'writeStdin']).default('command'),
+  kind: z.enum(RELAYED_KINDS).default('command'),
   startedAtMs: z.number(),
   environmentId: z.string().nullable(),
   command: optionalText,

@@ -4,12 +4,12 @@
     "params": {
       "item": {
         "type": "commandExecution",
-        "id": "exec-8f8c7fbc-92f3-4974-844e-06d183d29164",
+        "id": "exec-a3e93361-e440-40c3-b32b-4838b14a87b2",
         "pluginId": null,
         "scriptPath": null,
         "command": "/bin/zsh -c 'echo hi > probe.txt && cat probe.txt'",
-        "cwd": "/private/tmp/m2e-probe/run-code/clone",
-        "processId": "63721",
+        "cwd": "/private/var/folders/1s/pzpgw10j22z7x5f6xgc98jdh0000gn/T/agflow-codex-real-gFQ9NN/agflow/work/codex-real/T-1-a1",
+        "processId": "54667",
         "source": "unifiedExecStartup",
         "status": "completed",
         "commandActions": [
@@ -20,25 +20,28 @@
         ],
         "aggregatedOutput": "hi\n",
         "exitCode": 0,
-        "durationMs": 0
+        "durationMs": 0,
+        "startedAtMs": 1797023723271,
+        "completedAtMs": 1797023723271
       },
-      "threadId": "01a1834e-1e1e-70e1-9be0-0526ebc6edc5",
-      "turnId": "01a1834e-1e72-7dc3-a690-387cd7adfaf9",
-      "completedAtMs": 1793204297579
+      "threadId": "01a266f5-ec6f-7093-9f73-508f222cc382",
+      "turnId": "01a266f5-ee36-7931-aa0a-e5f9cc6884dc",
+      "contentTokenCount": null,
+      "completedAtMs": 1797023723271
     }
   },
   "commandApprovalRequest": {
     "method": "item/commandExecution/requestApproval",
     "params": {
       "kind": "command",
-      "threadId": "01a1834e-598f-77a1-bd86-8d6cd93820d0",
-      "turnId": "01a1834e-59c1-7440-866e-35e5a9e684e6",
-      "itemId": "exec-9e66d3d2-19e1-4d20-82a2-7d0b6df5bfb8",
-      "startedAtMs": 1793204312644,
+      "threadId": "01a266f5-f1df-7a42-a5eb-b64d1cb138b3",
+      "turnId": "01a266f5-f3bc-7110-842b-104e18fdcea8",
+      "itemId": "exec-c74dabe8-a98b-4ac2-8829-35f015624695",
+      "startedAtMs": 1797023724580,
       "environmentId": "local",
       "reason": "probe needs to write outside",
       "command": "/bin/zsh -c 'touch /tmp/m2e-probe/outside.txt; echo done'",
-      "cwd": "/private/tmp/m2e-probe/run-esc/clone",
+      "cwd": "/private/var/folders/1s/pzpgw10j22z7x5f6xgc98jdh0000gn/T/agflow-codex-real-dO42z0/agflow/work/codex-real/T-1-a1",
       "commandActions": [
         {
           "type": "unknown",
@@ -66,7 +69,7 @@
   "serverRequestResolved": {
     "method": "serverRequest/resolved",
     "params": {
-      "threadId": "01a1834e-598f-77a1-bd86-8d6cd93820d0",
+      "threadId": "01a266f5-f1df-7a42-a5eb-b64d1cb138b3",
       "requestId": 0
     }
   },
@@ -75,11 +78,11 @@
     "params": {
       "item": {
         "type": "commandExecution",
-        "id": "exec-9e66d3d2-19e1-4d20-82a2-7d0b6df5bfb8",
+        "id": "exec-c74dabe8-a98b-4ac2-8829-35f015624695",
         "pluginId": null,
         "scriptPath": null,
         "command": "/bin/zsh -c 'touch /tmp/m2e-probe/outside.txt; echo done'",
-        "cwd": "/private/tmp/m2e-probe/run-esc/clone",
+        "cwd": "/private/var/folders/1s/pzpgw10j22z7x5f6xgc98jdh0000gn/T/agflow-codex-real-dO42z0/agflow/work/codex-real/T-1-a1",
         "processId": null,
         "source": "agent",
         "status": "declined",
@@ -91,18 +94,21 @@
         ],
         "aggregatedOutput": null,
         "exitCode": null,
-        "durationMs": null
+        "durationMs": null,
+        "startedAtMs": 1797023724580,
+        "completedAtMs": 1797023724584
       },
-      "threadId": "01a1834e-598f-77a1-bd86-8d6cd93820d0",
-      "turnId": "01a1834e-59c1-7440-866e-35e5a9e684e6",
-      "completedAtMs": 1793204312650
+      "threadId": "01a266f5-f1df-7a42-a5eb-b64d1cb138b3",
+      "turnId": "01a266f5-f3bc-7110-842b-104e18fdcea8",
+      "contentTokenCount": null,
+      "completedAtMs": 1797023724584
     }
   },
   "tokenUsageUpdated": {
     "method": "thread/tokenUsage/updated",
     "params": {
-      "threadId": "01a1834e-598f-77a1-bd86-8d6cd93820d0",
-      "turnId": "01a1834e-59c1-7440-866e-35e5a9e684e6",
+      "threadId": "01a266f5-f1df-7a42-a5eb-b64d1cb138b3",
+      "turnId": "01a266f5-f3bc-7110-842b-104e18fdcea8",
       "tokenUsage": {
         "total": {
           "totalTokens": 210,
@@ -120,7 +126,7 @@
           "outputTokens": 5,
           "reasoningOutputTokens": 0
         },
-        "modelContextWindow": 258400
+        "modelContextWindow": 475000
       }
     }
   },
@@ -129,12 +135,13 @@
     "params": {
       "item": {
         "type": "mcpToolCall",
-        "id": "exec-918dda78-263a-49a2-8f23-1f7ed728ace3",
+        "id": "exec-9b0c680c-cd12-4111-b4b0-a1645e23e654",
         "server": "agflow",
-        "tool": "submit",
+        "environmentId": null,
+        "tool": "get_task",
         "status": "failed",
         "arguments": {
-          "note": "x"
+          "id": "T-404"
         },
         "appContext": null,
         "mcpAppUi": null,
@@ -144,18 +151,21 @@
           "content": [
             {
               "type": "text",
-              "text": "refused: dirty"
+              "text": "agflow hub: task T-404 not found"
             }
           ],
           "structuredContent": null,
           "_meta": null
         },
         "error": null,
-        "durationMs": 0
+        "durationMs": 52,
+        "startedAtMs": 1797023725852,
+        "completedAtMs": 1797023725904
       },
-      "threadId": "01a18367-23cb-7b00-b67f-4fb22730cfd6",
-      "turnId": "01a18367-243c-7dd1-b93f-946d185aed8e",
-      "completedAtMs": 1793205937403
+      "threadId": "01a266f5-f703-7461-87fc-87bc61c24cc4",
+      "turnId": "01a266f5-f8ac-7b01-8e41-b1a37a2a4907",
+      "contentTokenCount": null,
+      "completedAtMs": 1797023725904
     }
   },
   "usageLimitRateLimits": {
@@ -168,12 +178,12 @@
         "primary": {
           "usedPercent": 100,
           "windowDurationMins": 300,
-          "resetsAt": 1793207969
+          "resetsAt": 1797027723
         },
         "secondary": {
           "usedPercent": 10,
           "windowDurationMins": 10080,
-          "resetsAt": 1793290769
+          "resetsAt": 1797628923
         },
         "credits": {
           "hasCredits": false,
@@ -191,14 +201,14 @@
     "method": "error",
     "params": {
       "error": {
-        "message": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:49 PM.",
+        "message": "You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 1:22 AM.",
         "codexErrorInfo": "usageLimitExceeded",
         "additionalDetails": null,
         "misalignment": null
       },
       "willRetry": false,
-      "threadId": "01a1834f-3675-7842-8f9e-27fc3fbfc203",
-      "turnId": "01a1834f-3699-76f0-9b39-34b5baa78ac1"
+      "threadId": "01a266fc-0bd3-7262-8513-5210ce70383d",
+      "turnId": "01a266fc-0d84-7732-a703-1065e3f47026"
     }
   }
 }

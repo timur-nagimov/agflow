@@ -123,7 +123,7 @@ process.on('SIGTERM', () => {
 });
 
 record({ type: 'start', pid: process.pid, argv, env: process.env as Record<string, string>, cwd: process.cwd() });
-// 0.159.2 refuses a CODEX_HOME that does not exist, with these two lines.
+// 0.159.2 and 0.177.1 refuse a CODEX_HOME that does not exist, with these two lines.
 const codexHome = process.env.CODEX_HOME;
 if (codexHome !== undefined && !existsSync(codexHome)) {
   const missing = `CODEX_HOME points to "${codexHome}", but that path does not exist`;
@@ -131,7 +131,7 @@ if (codexHome !== undefined && !existsSync(codexHome)) {
   writeAll(2, `Error: ${missing}\n`);
   exit('failed', { code: 1 });
 }
-// 0.159.2 writes nothing to stderr on a normal start, so a failed start's first line is its reason.
+// 0.159.2 and 0.177.1 write nothing to stderr on a normal start, so a failed start's first line is its reason.
 for (const line of scenario.stderr) writeAll(2, `${line}\n`);
 if (scenario.failBeforeInitialize) {
   writeAll(2, `${scenario.failBeforeInitialize.stderr}\n`);
@@ -257,7 +257,7 @@ async function steps(list: ScriptedStep[]): Promise<void> {
   }
 }
 
-/** 0.159.2's refusals: nothing before initialize, and initialize only once. */
+/** The refusals of 0.159.2 and 0.177.1: nothing before initialize, and initialize only once. */
 function refusal(method: string): string | null {
   if (method === 'initialize') return initialized ? 'Already initialized' : null;
   return initialized ? null : 'Not initialized';

@@ -94,7 +94,8 @@ describe('tomlInline', () => {
 describe('appServerArgs', () => {
   const flags = [
     'app-server', '--disable', 'hooks', '--disable', 'apps', '--disable', 'plugins',
-    '--disable', 'remote_plugin', '-c', 'features.shell_snapshot=false', '-c', 'allow_login_shell=false',
+    '--disable', 'remote_plugin', '--disable', 'instant_interrupt', '-c', 'features.shell_snapshot=false',
+    '-c', 'allow_login_shell=false',
   ];
 
   test('returns exactly the production flags without test configuration', () => {

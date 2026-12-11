@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { VendorQuotaSchema, type VendorQuota } from '@agflow/core';
+import { join } from 'node:path';
 import {
-  type CodexErrorKind, isFinalError, mergeRateLimits, quotaFromRateLimits, turnErrorKind,
+  CODEX_ERROR_KINDS, type CodexErrorKind, isFinalError, mergeRateLimits, quotaFromRateLimits, turnErrorKind,
 } from '../../src/adapters/codex/classify';
 import type { ParamsOf } from '../../src/adapters/codex/methods';
 import type { CodexErrorInfo, RateLimitSnapshot, RateLimitWindow } from '../../src/adapters/codex/protocol/v2';
@@ -47,8 +48,23 @@ describe('turnErrorKind', () => {
       ['sessionBudgetExceeded', 'session_budget'], ['rateLimitExceeded', 'vendor'], ['serverOverloaded', 'vendor'],
       ['internalServerError', 'vendor'], ['sandboxError', 'vendor'], ['badRequest', 'vendor'], ['other', 'vendor'],
       ['flexUnavailable', 'vendor'], ['threadRollbackFailed', 'vendor'],
+      ['apiKeySpendLimitExceeded', 'quota'], ['projectSpendLimitExceeded', 'quota'],
+      ['organizationSpendLimitExceeded', 'quota'], ['modelNotFound', 'vendor'], ['policyCapacityUnavailable', 'vendor'],
+      ['inferenceHookDenied', 'policy'], ['bioPolicy', 'policy'],
     ];
     for (const [info, expected] of cases) expect(turnErrorKind(info)).toBe(expected);
+  });
+
+  test('places exactly the string variants of the generated CodexErrorInfo', () => {
+    // The generated union ends in a bare string, so its literals are read from the file, not the type.
+    const source = readFileSync(
+      join(import.meta.dir, '..', '..', 'src', 'adapters', 'codex', 'protocol', 'v2', 'CodexErrorInfo.ts'),
+      'utf8',
+    );
+    const union = source.slice(source.indexOf('export type CodexErrorInfo ='));
+    const variants = [...union.matchAll(/(?:=|\|) "([A-Za-z]+)"(?= \||;)/g)].map((match) => match[1]);
+    expect(variants).toContain('usageLimitExceeded');
+    expect(variants.sort()).toEqual(Object.keys(CODEX_ERROR_KINDS).sort());
   });
 
   test('recognizes provider 401s only on the connection error variants', () => {

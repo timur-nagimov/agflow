@@ -255,14 +255,14 @@ describe('sweepRetention', () => {
   test('keeps pins, newer versions and every referenced version, leaving staging and linked targets alone', async () => {
     const f = fixture();
     const pins = VENDOR_PINS['darwin-arm64']!;
-    expect([pins.claude.version, pins.codex.version]).toEqual(['2.1.285', '0.159.2']);
+    expect([pins.claude.version, pins.codex.version]).toEqual(['2.1.285', '0.177.1']);
     f.attempt('T-4-a1', { endedAt: null });
     f.attempt('T-4-a2', { endedAt: null, cliVersion: '0.100.0' }, 'codex');
     const version = (vendor: Vendor, name: string) => join(f.paths.vendor, vendor, name);
-    // 2.1.300 and 0.160.0 stand for pins an upgrade installed before this runner restarted.
+    // 2.1.300 and 0.180.0 stand for pins an upgrade installed before this runner restarted.
     for (const [vendor, names] of [
       ['claude', [pins.claude.version, '1.0.0', '2.1.284', '2.1.300', '10.0.0', '.staging-123-abcd', 'unknown']],
-      ['codex', [pins.codex.version, '0.100.0', '1.0.0', '0.150.0', '0.160.0']],
+      ['codex', [pins.codex.version, '0.100.0', '1.0.0', '0.150.0', '0.180.0']],
     ] as const)
       for (const name of names) directory(version(vendor, name));
     file(version('claude', '0.9.0'));
@@ -280,7 +280,7 @@ describe('sweepRetention', () => {
       '2.1.300',
       'unknown',
     ]);
-    expect(readdirSync(join(f.paths.vendor, 'codex')).sort()).toEqual(['0.100.0', '0.159.2', '0.160.0', '1.0.0']);
+    expect(readdirSync(join(f.paths.vendor, 'codex')).sort()).toEqual(['0.100.0', '0.177.1', '0.180.0', '1.0.0']);
     expect(readFileSync(join(target, 'binary'), 'utf8')).toBe('kept');
   });
 

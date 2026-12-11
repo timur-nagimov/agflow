@@ -1533,7 +1533,7 @@ Each removal runs on a daily timer outside the tick:
    - one canonical absolute path (a realpath without a trailing slash) per vendor home.
 3. **Vendor binaries.** The runner installs its own pinned vendor binaries into `~/.agflow/runner/vendor/<vendor>/<version>/` and checks `--version`. The owner's own installs are never used or changed.
    - **Claude:** the `claude` file of `@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.285`. Its sha256 must equal the SDK's `manifest.json` `platforms.darwin-arm64.checksum`.
-   - **Codex:** there is no separate platform package. The runner downloads `@openai/codex@0.159.2-darwin-arm64` and copies its whole `vendor/aarch64-apple-darwin/` directory to `~/.agflow/runner/vendor/codex/0.159.2/`. The binary needs that layout: its bundled `rg` (`codex-path/`) and the code-mode host (`bin/codex-code-mode-host`).
+   - **Codex:** there is no separate platform package. The runner downloads `@openai/codex@0.177.1-darwin-arm64` and copies its whole `vendor/aarch64-apple-darwin/` directory to `~/.agflow/runner/vendor/codex/0.177.1/`. The binary needs that layout: its bundled `rg` (`codex-path/`) and the code-mode host (`bin/codex-code-mode-host`).
    - **Pins.** `VENDOR_PINS` in `packages/runner/src/vendor/pins.ts` is the one place for each vendor's version, package and integrity: the tarball's sha512 and, for Claude, the binary's sha256 copied from the SDK's `manifest.json` (a test checks that they still match). `vendorBinary(vendor, version)` gives `vendor/claude/<version>/claude` and `vendor/codex/<version>/bin/codex`. M2 pins darwin-arm64; on other platforms preflight reports "unsupported platform".
    - `setup` and `install` install missing pins, which is also the upgrade path. `start` never downloads: a missing pinned binary makes preflight report "binary missing".
 4. **Claude login.** Runs `CLAUDE_CONFIG_DIR=<path> <runner claude> auth login --claudeai` from an empty temporary directory, then requires `auth status --json` to show a subscription.
@@ -1964,9 +1964,11 @@ query({
 
 ### 9.1 Process and preflight
 
-- **Binary.** The runner's own native binary, `~/.agflow/runner/vendor/codex/0.159.2/bin/codex`, inside the copied package layout (section 7.1), so the bundled `rg` stays on commands' `PATH` and Code Mode finds `codex-code-mode-host`. No `CODEX_MANAGED_*` variables are set; they only feed install diagnostics. This keeps Node out of the agent's process chain.
+- **Binary.** The runner's own native binary, `~/.agflow/runner/vendor/codex/0.177.1/bin/codex`, inside the copied package layout (section 7.1), so the bundled `rg` stays on commands' `PATH` and Code Mode finds `codex-code-mode-host`. No `CODEX_MANAGED_*` variables are set; they only feed install diagnostics. This keeps Node out of the agent's process chain.
 - **Protocol types** are generated with `codex app-server generate-ts` for the pin and committed under `packages/runner/src/adapters/codex/protocol/`.
-- **Flags.** `codex app-server --disable hooks --disable apps --disable plugins --disable remote_plugin -c features.shell_snapshot=false -c allow_login_shell=false`, with `CODEX_HOME` set to the runner's home and `HOME` to `homes/codex-user`.
+- **Flags.** `codex app-server --disable hooks --disable apps --disable plugins --disable remote_plugin --disable instant_interrupt -c features.shell_snapshot=false -c allow_login_shell=false`, with `CODEX_HOME` set to the runner's home and `HOME` to `homes/codex-user`.
+  - `instant_interrupt` is on by default from 0.177.1. It makes every `turn/steer` abort the response in flight and sample again, which would throw away a busy lead's sample each time a delivery arrives. With it off, steered input waits for that response, as on 0.159.2.
+  - `code_mode_interrupt` (stable and on from 0.177.1) stays on. It only ends the running Code Mode cells of a turn that `turn/interrupt` interrupts, and the runner interrupts only to stop that work.
 - **Preflight** (zero-model):
   - `initialize`;
   - `account/read` must return a `chatgpt` account, which gives `accountId` and `plan`;
@@ -1974,7 +1976,7 @@ query({
   - `mcpServerStatus/list` must be empty (the bridge is added per thread, and `codex_apps` must be absent), and `skills/list` must show no user or plugin skills;
   - `account/rateLimits/read` gives the quota and the credits (a scripted provider answers -32600; the quota is then unknown).
 
-  `managedPolicy` is true when requirements are non-null, or when any config layer is MDM-managed, enterprise-managed or legacy-managed. If either call fails, the vendor counts as managed. The vendor is not ready when `workspace-write` is missing from the allowed sandbox modes, `on-request` from the allowed approval policies, or `user` from the allowed approvals reviewers. A unit test covers the classifier with a managed output recorded on this Mac and a synthesized unmanaged one (`requirements: null`, and no `mdm`, `enterpriseManaged` or `legacyManaged*` layer). An empty home on this Mac is still managed.
+  `managedPolicy` is true when requirements are non-null, or when any config layer is MDM-managed, enterprise-managed or legacy-managed. If either call fails, the vendor counts as managed. The vendor is not ready when `workspace-write` is missing from the allowed sandbox modes, `on-request` from the allowed approval policies, or `user` from the allowed approvals reviewers. It is not ready either when the requirements refuse or replace the runner's model provider (`openai`, or test mode's `model_provider`): `allowedModelProviders` leaves it out (an empty list allows none), `modelProvider` pins another, or, when the runner names no provider, the list's first entry, which Codex then selects, is another. A unit test covers the classifier with a managed output recorded on this Mac and a synthesized unmanaged one (`requirements: null`, and no `mdm`, `enterpriseManaged` or `legacyManaged*` layer). An empty home on this Mac is still managed.
 
 ### 9.2 Threads and turns
 
@@ -2012,7 +2014,7 @@ query({
 - **Turns.** `turn/start` returns the active turn id; use it, because `turn/started` arrives later. `turn/completed` reports `completed`, `interrupted` or `failed`.
 - **Child threads.** All threads on the attempt's app-server belong to the attempt, including collaboration sub-agents. Turn tracking, continuation and acknowledgements follow only the main thread id. Approvals from child threads are relayed under the same attempt.
 - **Messages:**
-  - People and the hub: `turn/steer { expectedTurnId }` during a turn, otherwise `turn/start`. Retry on -32600 (no active turn, or a turn id mismatch). On `activeTurnNotSteerable`, hold the message until `turn/completed`, then use `turn/start`.
+  - People and the hub: `turn/steer { expectedTurnId }` during a turn, otherwise `turn/start`. Retry on -32600 (no active turn, or a turn id mismatch). On `activeTurnNotSteerable`, hold the message until `turn/completed`, then use `turn/start`. A steer never aborts the response in flight: it reaches the model in the turn's next request (`instant_interrupt` is off, section 9.1).
   - Agents: always `turn/start { input: [], toolOutput: { name: 'agent_message', namespace: 'agflow', output } }`. It joins an active turn or starts one, and arrives with tool authority, below user instructions. Never `thread/inject_items`.
 - **Compaction** arrives as `item/completed` with `item.type: 'contextCompaction'`. The static brief survives it, and the adapter reports `compacted`.
 - **Errors.** The adapter acts only on the final error (`willRetry: false`) or on `turn/completed` with status `failed`. `codexErrorInfo` is a string or a one-key object: `activeTurnNotSteerable` arrives as `{ activeTurnNotSteerable: { turnKind: 'review' | 'compact' } }` (on `turn/steer`, it is expected in the JSON-RPC error data, which is unverified).

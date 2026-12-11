@@ -14,7 +14,7 @@ describe('VENDOR_PINS', () => {
         package: '@anthropic-ai/claude-agent-sdk-darwin-arm64',
         packageVersion: '0.3.285',
       },
-      codex: { version: '0.159.2', package: '@openai/codex', packageVersion: '0.159.2-darwin-arm64' },
+      codex: { version: '0.177.1', package: '@openai/codex', packageVersion: '0.177.1-darwin-arm64' },
     });
     expect(Object.keys(VENDOR_PINS)).toEqual(['darwin-arm64', 'linux-x64', 'linux-arm64']);
     expect(VENDOR_PINS['darwin-x64']).toBeUndefined();
@@ -37,9 +37,9 @@ describe('VENDOR_PINS', () => {
           sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
         },
         codex: {
-          version: '0.159.2',
+          version: '0.177.1',
           package: '@openai/codex',
-          packageVersion: `0.159.2-${platform}`,
+          packageVersion: `0.177.1-${platform}`,
           integrity: expect.stringMatching(/^sha512-[A-Za-z0-9+/]{86}==$/),
           tree: `vendor/${triples[platform]}`,
         },
@@ -71,7 +71,7 @@ describe('VENDOR_PINS', () => {
 describe('vendorBinary', () => {
   test('gives each binary relative to the runner directory', () => {
     expect(vendorBinary('claude', '2.1.285')).toBe('vendor/claude/2.1.285/claude');
-    expect(vendorBinary('codex', '0.159.2')).toBe('vendor/codex/0.159.2/bin/codex');
+    expect(vendorBinary('codex', '0.177.1')).toBe('vendor/codex/0.177.1/bin/codex');
   });
 
   test('refuses a version that is not a plain version number', () => {
@@ -84,18 +84,18 @@ describe('parseVendorVersion', () => {
   test('reads each vendor version output', () => {
     expect(parseVendorVersion('claude', '2.1.285 (Claude Code)')).toBe('2.1.285');
     expect(parseVendorVersion('claude', '2.1.285 (Claude Code)\n')).toBe('2.1.285');
-    expect(parseVendorVersion('codex', 'codex-cli 0.159.2')).toBe('0.159.2');
-    expect(parseVendorVersion('codex', 'codex-cli 0.159.2\n')).toBe('0.159.2');
+    expect(parseVendorVersion('codex', 'codex-cli 0.177.1')).toBe('0.177.1');
+    expect(parseVendorVersion('codex', 'codex-cli 0.177.1\n')).toBe('0.177.1');
   });
 
   test('gives null for any other output', () => {
-    expect(parseVendorVersion('claude', 'codex-cli 0.159.2')).toBeNull();
+    expect(parseVendorVersion('claude', 'codex-cli 0.177.1')).toBeNull();
     expect(parseVendorVersion('codex', '2.1.285 (Claude Code)')).toBeNull();
     expect(parseVendorVersion('claude', '')).toBeNull();
     expect(parseVendorVersion('claude', 'error: unknown option --version')).toBeNull();
     expect(parseVendorVersion('claude', '2.1 (Claude Code)')).toBeNull();
-    expect(parseVendorVersion('codex', 'codex-cli 0.159.2 extra')).toBeNull();
-    expect(parseVendorVersion('codex', 'warning\ncodex-cli 0.159.2')).toBeNull();
+    expect(parseVendorVersion('codex', 'codex-cli 0.177.1 extra')).toBeNull();
+    expect(parseVendorVersion('codex', 'warning\ncodex-cli 0.177.1')).toBeNull();
   });
 });
 
