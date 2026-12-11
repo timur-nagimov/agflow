@@ -1,4 +1,6 @@
 import type {
+  AgentLevels,
+  SecretSummary,
   AccountQuota,
   Agent,
   AgentRole,
@@ -149,6 +151,15 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     goalDiff: async (from: number, to: number) =>
       (await request<{ lines: DiffLine[] }>('GET', `/api/goal/diff${queryString({ from, to })}`)).lines,
     saveGoal: (text: string, baseVersion: number) => request<GoalVersion>('PUT', '/api/goal', { text, baseVersion }),
+
+    // The project's secrets: names only come back, never values.
+    secrets: async () => (await request<{ secrets: SecretSummary[] }>('GET', '/api/project/secrets')).secrets,
+    setSecret: (name: string, value: string, file: boolean) =>
+      request<SecretSummary>('PUT', `/api/project/secrets/${encodeURIComponent(name)}`, { value, file }),
+    removeSecret: (name: string) =>
+      request<{ ok: true }>('DELETE', `/api/project/secrets/${encodeURIComponent(name)}`),
+    agentLevels: () => request<AgentLevels>('GET', '/api/project/agent-levels'),
+    setAgentLevels: (levels: AgentLevels) => request<AgentLevels>('PUT', '/api/project/agent-levels', levels),
 
     tasks: async () => (await request<{ tasks: Task[] }>('GET', '/api/tasks')).tasks,
     task: (id: string) => request<TaskDetail>('GET', `/api/tasks/${encodeURIComponent(id)}`),

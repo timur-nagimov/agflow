@@ -16,6 +16,7 @@ import { clearOwnerAway } from './quota';
 import { advanceIds } from './restore';
 import { forgetFailedStarts } from './runners';
 import { forgetSchedulerMemory } from './scheduler';
+import { clearSecrets } from './secrets';
 
 /** The project a reset sets up. */
 export interface ProjectReset {
@@ -56,8 +57,8 @@ const PROJECT_TABLES = [
 /**
  * Resets the hub's project. First a copy of the whole database goes to the backup folder (archiveDatabase); then, in
  * one transaction:
- * - the project's tables are emptied, with the commands about its work and the agents of runner attempts; people's
- *   live agents hold no task any more;
+ * - the project's tables are emptied, with the commands about its work, the agents of runner attempts and the
+ *   project's secrets; people's live agents hold no task any more; the agent levels go with the events;
  * - the project takes the new name, repository and deadline, unpaused, with no worker target or vendor preference;
  *   the lead seat, the churn guard, the review clock and the restore mark are cleared;
  * - every owner-away mark is cleared, and every runner's failed starts (forgetFailedStarts); the vendor accounts'
@@ -80,6 +81,7 @@ export function resetProject(ctx: HubContext, input: ProjectReset, actor: string
     // A runner's own commands are not the project's: its settings echoes and preflights stay.
     ctx.db.run("DELETE FROM runner_commands WHERE kind NOT IN ('update_settings', 'preflight')");
     ctx.db.run("DELETE FROM agents WHERE origin = 'runner'");
+    clearSecrets(ctx);
     ctx.db.run('UPDATE agents SET current_task = NULL');
     ctx.db
       .query(

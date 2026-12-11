@@ -19,6 +19,7 @@ import { leadSeatSummary, who } from '../format';
 import { useAction, useData } from '../hooks';
 import { useHub } from '../hub';
 import { routeHref } from '../route';
+import { AgentLevelsCard, SecretsCard } from './AgentSettings';
 
 export function GoalView() {
   const { status, peopleSeen, markPeopleSeen } = useHub();
@@ -75,6 +76,8 @@ export function GoalView() {
         </Empty>
       )}
       {status.data ? <Lead seat={status.data.leadSeat} paused={status.data.project.paused} onChange={status.reload} /> : null}
+      <AgentLevelsCard />
+      <SecretsCard />
       {forPeople.length > 0 ? (
         <Section title="Messages for people">
           <MessageList messages={forPeople} newAfter={seenAtOpen} />

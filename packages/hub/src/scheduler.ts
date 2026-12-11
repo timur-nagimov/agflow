@@ -92,12 +92,12 @@ function endedView(ctx: HubContext, task: Task, attempt: Attempt): EndedAttemptV
 
 /**
  * What steers where a task's next attempt goes: the ladder's vendor, the task's hint, the runner to avoid, the paths it
- * owns, since greenfield files need a runner with the open profile, and its tier, since a strong task runs on the
- * lead's model, whose limits then hold.
+ * owns, since greenfield files need a runner with the open profile, its tier, since a strong task runs on the
+ * lead's model, whose limits then hold, and its model, which binds it to that model's vendor and limits.
  */
 type PlacementPrefs = Pick<
   TaskCandidate,
-  'vendorHint' | 'requirement' | 'avoidRunner' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement'
+  'vendorHint' | 'requirement' | 'avoidRunner' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement' | 'model'
 >;
 
 function placementPrefs(ctx: HubContext, task: Task, attempts: readonly Attempt[]): PlacementPrefs {
@@ -111,6 +111,7 @@ function placementPrefs(ctx: HubContext, task: Task, attempts: readonly Attempt[
     kind: task.kind,
     createdBy: task.createdBy,
     tier: task.tier,
+    model: task.model,
   };
 }
 

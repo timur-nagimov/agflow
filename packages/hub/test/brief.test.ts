@@ -9,6 +9,7 @@ import {
   BRIEF_LIMIT,
   BRIEF_TASK_LIMIT,
   LEAD_HANDOFF_CUT,
+  LEAD_LEVELS_LINE,
   RUNNER_BRIEF_LIMIT,
   TASK_PACK_PATH,
   buildBrief,
@@ -22,6 +23,7 @@ import { GOAL_CUT, updateGoal } from '../src/goal';
 import { listMessages, sendMessage } from '../src/messages';
 import { setDeadline, setPaused, setWorkerTarget } from '../src/project';
 import { upsertAccountQuota } from '../src/quota';
+import { setSecret } from '../src/secrets';
 import { dispatch } from '../src/scheduler';
 import { addNote, getTask, move, writeTask } from '../src/task-store';
 import { insertSubmission } from '../src/submission-store';
@@ -432,6 +434,29 @@ function successorOf(ctx: HubContext, held: RunnerAttempt): RunnerAttempt {
 }
 
 describe('runner brief', () => {
+  test("names the project's secrets, never their values, only to the agents of a protocol-6 runner", () => {
+    const { ctx } = createTestContext();
+    setSecret(ctx, { name: 'DATS_TOKEN', value: 'value-of-the-token', file: false }, 'user:alice');
+    setSecret(ctx, { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true }, 'user:alice');
+    const held = addRunnerAttempt(ctx);
+    // addRunner's runner speaks protocol 1, as a v0.3.0 runner speaks 5: neither puts secrets in the environment.
+    expect(buildBrief(ctx, held.agent)).not.toContain('Secrets in your environment');
+    ctx.db.query('UPDATE runners SET protocol = 6 WHERE id = $id').run({ id: held.runner.id });
+    const brief = buildBrief(ctx, held.agent);
+    expect(brief).toContain(
+      'Secrets in your environment: DATS_TOKEN, KUBECONFIG (a file path). Never print, log, commit or message their values.',
+    );
+    expect(brief).not.toContain('value-of-the-token');
+    expect(buildAttemptSpec(ctx, held.attempt).brief).toContain('Secrets in your environment: DATS_TOKEN');
+  });
+
+  test("a protocol-6 runner's agents get no secrets line while the project has none", () => {
+    const { ctx } = createTestContext();
+    const held = addRunnerAttempt(ctx);
+    ctx.db.query('UPDATE runners SET protocol = 6 WHERE id = $id').run({ id: held.runner.id });
+    expect(buildBrief(ctx, held.agent)).not.toContain('Secrets in your environment');
+  });
+
   test('names the branch and the task pack, says how to finish, and has no hello code and no path', () => {
     const { ctx } = createTestContext();
     updateGoal(ctx, { text: 'Ship the parser.', baseVersion: 0 }, 'user:alice');
@@ -839,7 +864,10 @@ describe('never idle: the guides, the goal and the situation report', () => {
     }
     const { ctx: other } = createTestContext();
     const runner = section(buildBrief(other, addRunnerLead(other).agent), '## Your duties as lead');
-    expect(runner).toContain(live.slice('## Your duties as lead\n'.length));
+    // Both end with the model and effort line, after the runner lead's own lines.
+    expect(live).toEndWith(`\n${LEAD_LEVELS_LINE}`);
+    expect(runner).toEndWith(`\n${LEAD_LEVELS_LINE}`);
+    expect(runner).toContain(live.slice('## Your duties as lead\n'.length, -LEAD_LEVELS_LINE.length));
     // Ready tasks get every free slot without it; a lower target it sets stays until it raises it again.
     expect(runner).toContain(
       "Ready tasks already get every free worker slot, up to the project's cap; `request_agents` sets a lower target, " +

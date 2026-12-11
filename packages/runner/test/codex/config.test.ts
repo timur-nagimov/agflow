@@ -206,7 +206,7 @@ describe('threadOverrides', () => {
       exclude_slash_tmp: true, exclude_tmpdir_env_var: true,
     });
     expect(config.shell_environment_policy).toEqual({
-      inherit: 'all', exclude: ['AGFLOW_*', 'GIT_DIR'],
+      inherit: 'all', ignore_default_excludes: true, exclude: ['AGFLOW_*', 'GIT_DIR'],
       set: { HOME: join(clone, '.agflow', 'run', 'home'), TMPDIR: launch.tmpDir },
     });
   });

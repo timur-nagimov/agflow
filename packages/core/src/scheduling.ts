@@ -9,6 +9,7 @@ import { liveChatOnly, needsOpenProfile, openProfileReason } from './protected-p
 import type { StartRefusal } from './runner-protocol';
 import type {
   AccountQuota,
+  AgentLevels,
   AgentRole,
   FailureClass,
   ProfileSummary,
@@ -81,16 +82,21 @@ export interface VendorSlot {
   degradedUntil: number | null;
   /**
    * The hub's marks of limit hits that left the account usable (a limit of one model, or paid usage the runner
-   * refuses), by the model that met them here (modelClass): no attempt on that model on the account before this time
+   * refuses), by the model that met them here (modelKey): no attempt on that model on the account before this time
    * (design 6.10).
    */
-  limitedUntil: Partial<Record<AgentRole, number>>;
+  limitedUntil: Partial<Record<string, number>>;
   /** The account the vendor is logged in to; null when the runner does not know it. */
   accountId: string | null;
   /** The runner's ceilings for the vendor: the account utilization, 0..1, at which it gets no new attempts there. */
   ceilings: { fiveHour: number; weekly: number };
   /** Whether work on this runner may draw on paid usage. */
   allowPaidUsage: boolean;
+  /**
+   * The runner's own models for the vendor (runner.json), by model class: what an attempt runs when the hub names no
+   * model, so its limits are kept under that model's id (modelKey). Absent: unknown, and they are kept under the class.
+   */
+  models?: { lead: string; worker: string } | undefined;
 }
 
 /** A runner, as placement sees it. */
@@ -132,6 +138,8 @@ export interface PlacementSnapshot {
   quotaUnknownMs: number;
   runners: RunnerSlot[];
   accounts: AccountView[];
+  /** The project's agent levels, whose models decide which model limits hold (modelKey); absent: none set. */
+  levels?: AgentLevels | null;
 }
 
 /** A runner placement passed over, or one vendor on it, and why. */
@@ -233,12 +241,48 @@ export function modelClass(role: AgentRole, tier: TaskTier | undefined): AgentRo
   return tier === 'strong' ? 'lead' : role;
 }
 
+/** The vendor whose CLI runs a model: an id starting with "claude-" is Claude's, any other Codex's. */
+export function modelVendor(model: string): Vendor {
+  return model.startsWith('claude-') ? 'claude' : 'codex';
+}
+
 /**
- * Until when a limit hit that left the account usable keeps the model (modelClass) off the vendor (design 6.10): the
+ * The model an attempt on the vendor runs: the task's own; else the project's for its model class (modelClass: the
+ * lead's for a lead and a strong task); else null, the runner's runner.json models.
+ */
+export function resolveModel(
+  levels: AgentLevels | null | undefined,
+  input: { role: AgentRole; vendor: Vendor; tier?: TaskTier | undefined; model?: string | null | undefined },
+): string | null {
+  if (input.model) return input.model;
+  return levels?.models[modelClass(input.role, input.tier)][input.vendor] ?? null;
+}
+
+/**
+ * The key a model's limit is kept under (VendorSlot.limitedUntil): always the id of the model the attempt runs, the
+ * one the hub names (resolveModel) or else the runner's own for the model class (models); the class itself only when
+ * the runner's models are unknown.
+ */
+export function modelKey(
+  levels: AgentLevels | null | undefined,
+  input: { role: AgentRole; vendor: Vendor; tier?: TaskTier | undefined; model?: string | null | undefined },
+  models?: VendorSlot['models'],
+): string {
+  const modelClassOf = modelClass(input.role, input.tier);
+  return resolveModel(levels, input) ?? models?.[modelClassOf] ?? modelClassOf;
+}
+
+/** The model key of a role's standard attempt on the slot (modelKey), with the snapshot's levels. */
+function roleKey(snapshot: PlacementSnapshot, role: AgentRole): (slot: VendorSlot) => string {
+  return (slot) => modelKey(snapshot.levels, { role, vendor: slot.vendor }, slot.models);
+}
+
+/**
+ * Until when a limit hit that left the account usable keeps the model (modelKey) off the vendor (design 6.10): the
  * latest mark of the model on this slot, or on the vendor of any runner of the owner logged in to the same account, as
  * an exhaustion of the account holds on all of them. 0 for none.
  */
-function limitedUntil(snapshot: PlacementSnapshot, runner: RunnerSlot, slot: VendorSlot, model: AgentRole): number {
+function limitedUntil(snapshot: PlacementSnapshot, runner: RunnerSlot, slot: VendorSlot, model: string): number {
   const sameAccount = (other: RunnerSlot, each: VendorSlot): boolean =>
     slot.accountId !== null &&
     other.owner === runner.owner &&
@@ -253,7 +297,7 @@ function vendorRefusal(
   runner: RunnerSlot,
   slot: VendorSlot,
   account: AccountView | null,
-  model: AgentRole,
+  model: string,
 ): PlacementRefusal | null {
   if (!slot.ready || slot.notReadySince !== null) return 'not_ready';
   if (slot.degradedUntil !== null && snapshot.now < slot.degradedUntil) return 'degraded';
@@ -268,7 +312,7 @@ function vendorRefusal(
 }
 
 /**
- * The vendors on a runner that may take an attempt on the model (modelClass; a standard worker's by default; design
+ * The vendors on a runner that may take an attempt on the model (modelKey; a standard worker's by default; design
  * 6.6, step 5, and 6.10): ready, without a not-ready mark or a current degraded mark; on an account that is not
  * exhausted, nor limited for the model (limitedUntil), draws no paid usage unless the runner allows it and whose owner
  * is not away; and below the runner's ceilings, with unknown utilization counted as 0, so a ceiling of 0 keeps the
@@ -279,13 +323,14 @@ function vendorRefusal(
 export function usableVendors(
   snapshot: PlacementSnapshot,
   runner: RunnerSlot,
-  model: AgentRole = 'worker',
+  model: string | ((slot: VendorSlot) => string) = roleKey(snapshot, 'worker'),
 ): { usable: UsableVendor[]; refused: RefusedPlacement[] } {
   const usable: UsableVendor[] = [];
   const refused: RefusedPlacement[] = [];
   for (const slot of runner.vendors) {
     const account = accountOf(snapshot, runner, slot);
-    const refusal = vendorRefusal(snapshot, runner, slot, account, model);
+    const key = typeof model === 'string' ? model : model(slot);
+    const refusal = vendorRefusal(snapshot, runner, slot, account, key);
     if (refusal === null) usable.push({ slot, account });
     else refused.push({ runnerId: runner.id, vendor: slot.vendor, refusal });
   }
@@ -297,7 +342,17 @@ export function usableVendors(
 // ---------------------------------------------------------------------------
 
 /** The task's own fields the ready set, its order and its placement read. */
-type CandidateFields = 'id' | 'status' | 'priority' | 'createdAt' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement';
+type CandidateFields =
+  | 'id'
+  | 'status'
+  | 'priority'
+  | 'createdAt'
+  | 'ownedPaths'
+  | 'kind'
+  | 'createdBy'
+  | 'tier'
+  | 'placement'
+  | 'model';
 
 /** A ready task as the scheduler reads it: its own fields and what the hub knows about its attempts. */
 export interface TaskCandidate extends Pick<Task, CandidateFields | 'nextDispatchAt'> {
@@ -497,7 +552,7 @@ interface Option {
 
 /**
  * Every usable vendor on every candidate runner for the role, and every refusal met on the way, among the given runners
- * (all of the snapshot's by default). The role decides whether a slot is needed; the model (modelClass, the role's own
+ * (all of the snapshot's by default). The role decides whether a slot is needed; the model (modelKey, the role's own
  * by default) which limits hold. Vendors are judged against the whole snapshot: a limit of the model holds on every
  * runner of the owner logged in to the account (limitedUntil), the runners left out included.
  */
@@ -505,7 +560,7 @@ function options(
   snapshot: PlacementSnapshot,
   role: AgentRole,
   runners: RunnerSlot[] = snapshot.runners,
-  model: AgentRole = role,
+  model: string | ((slot: VendorSlot) => string) = roleKey(snapshot, role),
 ): { options: Option[]; refused: RefusedPlacement[] } {
   const { candidates, refused } = candidateRunners({ ...snapshot, runners }, role);
   const found: Option[] = [];
@@ -579,13 +634,15 @@ function runnersFor(
 
 /** Hard constraints also checked by the transactional start/resume entry points. */
 export function taskPlacementRefusal(
-  task: Pick<Task, 'placement'>,
+  task: Pick<Task, 'placement' | 'model'>,
   runner: RunnerSlot,
   vendor: Vendor,
 ): PlacementRefusal | null {
   const constraints = task.placement;
   if (constraints?.runnerIds && !constraints.runnerIds.includes(runner.id)) return 'runner_constraint';
   if (constraints?.vendor && constraints.vendor !== vendor) return 'vendor_constraint';
+  // A task's model runs only on its vendor's CLI.
+  if (task.model && modelVendor(task.model) !== vendor) return 'vendor_constraint';
   return null;
 }
 
@@ -601,12 +658,23 @@ export function place(
   snapshot: PlacementSnapshot,
   task: Pick<
     TaskCandidate,
-    'vendorHint' | 'requirement' | 'avoidRunner' | 'readySince' | 'ownedPaths' | 'kind' | 'createdBy' | 'tier' | 'placement'
+    | 'vendorHint'
+    | 'requirement'
+    | 'avoidRunner'
+    | 'readySince'
+    | 'ownedPaths'
+    | 'kind'
+    | 'createdBy'
+    | 'tier'
+    | 'placement'
+    | 'model'
   >,
   project: { projectPref: VendorPreferenceInput['projectPref'] },
 ): PlaceResult {
   const runners = runnersFor(snapshot, task);
-  const found = options(snapshot, 'worker', runners, modelClass('worker', task.tier));
+  const key = (slot: VendorSlot) =>
+    modelKey(snapshot.levels, { role: 'worker', vendor: slot.vendor, tier: task.tier, model: task.model }, slot.models);
+  const found = options(snapshot, 'worker', runners, key);
   found.options = found.options.filter((option) => {
     const refusal = taskPlacementRefusal(task, option.runner, option.usable.slot.vendor);
     if (refusal === null) return true;
@@ -614,8 +682,9 @@ export function place(
     return false;
   });
   // Explicit contract requirements override soft hints and automatic vendor rotation.
-  const tiers = task.placement?.vendor
-    ? [[task.placement.vendor]]
+  const required = task.placement?.vendor ?? (task.model ? modelVendor(task.model) : null);
+  const tiers = required
+    ? [[required]]
     : preferredVendors({
         requirement: task.requirement,
         vendorHint: task.vendorHint,

@@ -8,6 +8,11 @@ export type AgentStatus = 'active' | 'idle' | 'gone';
 export type TaskKind = 'code' | 'research' | 'review' | 'curation';
 /** How hard a task is to think through: a strong task runs on the runner's lead model, with more reasoning. */
 export type TaskTier = 'standard' | 'strong';
+/**
+ * agflow's reasoning effort scale. The runner maps it onto each vendor's: Claude's effort option as it is, Codex's
+ * model_reasoning_effort with max as xhigh.
+ */
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type TaskStatus =
   | 'draft'
   | 'ready'
@@ -76,6 +81,13 @@ export interface TaskContract {
   vendorHint?: Vendor | null;
   /** Absent: standard. A strong task's attempts run on the runner's lead model, with a higher reasoning effort. */
   tier?: TaskTier;
+  /**
+   * The model its attempts run, which binds the task to that model's vendor (modelVendor); absent or null: the
+   * project's or the runner's.
+   */
+  model?: string | null;
+  /** The reasoning effort its attempts run with; absent or null: the project's default, or the tier's. */
+  effort?: Effort | null;
 }
 
 export interface Submission {
@@ -173,6 +185,25 @@ export interface Project {
   runnerLeads: boolean;
   /** When the project must be done, in epoch ms, which the lead plans against; null for no deadline. */
   deadlineAt: number | null;
+}
+
+/**
+ * The models and efforts people set for the project's agents (project.agent_levels_set). A missing model is the
+ * runner's own (runner.json's models), a null effort the tier's rule; a task's own model and effort win over them.
+ */
+export interface AgentLevels {
+  /** By role and vendor: workers', and leads' (also a strong task's). */
+  models: Record<AgentRole, Partial<Record<Vendor, string>>>;
+  effort: Record<AgentRole, Effort | null>;
+}
+
+/** A project secret as people see it: never its value. */
+export interface SecretSummary {
+  name: string;
+  /** The agent's variable holds the path of a file with the value, not the value. */
+  file: boolean;
+  setAt: number;
+  setBy: string;
 }
 
 export interface Agent {

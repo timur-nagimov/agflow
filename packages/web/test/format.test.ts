@@ -964,5 +964,10 @@ describe('links and the new-task form', () => {
       ownedPaths: ['src/auth/**'],
       dependsOn: ['T-1', 'T-2'],
     });
+    // A model and an effort go only when given.
+    expect(draftToTask({ ...draft, model: ' claude-opus-5-5 ', effort: 'max' })).toMatchObject({
+      model: 'claude-opus-5-5',
+      effort: 'max',
+    });
   });
 });

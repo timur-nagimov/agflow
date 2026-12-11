@@ -89,6 +89,16 @@ describe('task placement constraints', () => {
     }
     expect(resumeAttempt(ctx, { attemptId: attempt!.id, actor: 'system', cause: 'runner_restart', prompt: 'Continue' }).attempt.status).toBe('starting');
   });
+
+  test("a model moved to the other vendor while an attempt is open binds the next start, not the open attempt's resume", () => {
+    const { ctx, r1 } = setup();
+    const [task] = createTasks(ctx, [newTask({ placement: { runnerIds: [r1] }, model: 'claude-opus-5-5' })], 'user:alice');
+    const { attempt } = startRunnerAttempt(ctx, { runnerId: r1, taskId: task!.id, role: 'worker', vendor: 'claude' });
+    expect(updateTask(ctx, task!.id, { model: 'gpt-6.1-sol' }, 'user:alice').model).toBe('gpt-6.1-sol');
+    // The resume keeps the start's model and vendor: a runner restart or a rejection still resumes it.
+    const resumed = resumeAttempt(ctx, { attemptId: attempt.id, actor: 'system', cause: 'runner_restart', prompt: 'Go on' });
+    expect(resumed.attempt).toMatchObject({ status: 'starting', vendor: 'claude' });
+  });
 });
 
 

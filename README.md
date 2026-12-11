@@ -198,6 +198,41 @@ The operator token is read from `AGFLOW_OPERATOR_TOKEN`, then from the Keychain 
 `~/.agflow/operator-token` (mode 600). Whoever holds it can replace the hub's project, so prefer the Keychain. A
 runner of an older agflow, which does not hear the project from the hub, keeps the old repository until it restarts.
 
+## Secrets, models and effort
+
+Agents can use credentials nobody pastes into a message: a game's team token, a kubeconfig, an SSH key. People set
+them on the Goal page (Secrets), or from a laptop with the operator token, as `agflow start` uses:
+
+```bash
+agflow secret set DATS_TOKEN < token.txt          # the value comes from standard input, never from an argument
+agflow secret set KUBECONFIG --file < kubeconfig  # the variable holds the path of a private file with the value
+agflow secret list                                # names, files and when they were set; never values
+agflow secret rm DATS_TOKEN
+```
+
+A name is `A-Z`, `0-9` and `_`, up to 64 characters, starting with a letter, and not one agflow, the vendors, git or
+the shell use (`AGFLOW_*`, `CLAUDE_*`, `CODEX_*`, `GIT_*`, `PATH`, `HOME`, `SHELLOPTS`, ...); a value holds at most
+64 KB, and a project at most 100 secrets. Every
+runner agent gets each secret as an environment variable, its commands included, from its next start or resume. A
+file secret is written for each attempt, mode 0600, under the attempt's tools directory beside the vaults, outside the
+clone, and removed first when the attempt is cleaned up. Checks, dependency preparation and the check of `main` never get secrets. The hub keeps
+the values in its database (and so in its backups and archives) and sends them only in a start or resume to a runner;
+no event, message, page, API answer or log line carries one, and runners keep them in no file but the secret files. A
+runner agent's brief names the secrets and says never to print, log, commit or message them. A project reset clears
+them.
+
+A task may name its `model` and its reasoning `effort` (`low`, `medium`, `high`, `xhigh`, `max`): in the web UI's New
+task form, or `create_tasks` and `update_task` for the lead, whose guide says to use them for hard and research work.
+A model binds the task to its vendor: a `claude-...` id (`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`,
+`claude-haiku-5-5`) runs on Claude, any other (`gpt-6.1-sol`, ...) on Codex, and placement keeps it off an account
+where that model hit a limit (limits are kept per model id, the runner's own models included). On the Goal page (Agent models and effort) people set a model per vendor for workers and
+for the lead (also used for strong tasks), and an effort for each. An attempt runs on the task's model, else the
+project's for its role and vendor, else the runner's `runner.json` models; with the task's effort, else the project's,
+else the tier's rule below. Claude takes each effort as it is; Codex runs `max` as `xhigh`.
+
+These need runner protocol 6: deploy the hub first, then update the runners. v0.3.0 runners keep working: they get the
+model, but neither the effort nor any secret, and their agents' briefs name none.
+
 ## Runner permissions and risks
 
 Agents run as the laptop owner's user. Four boundaries apply to their tools:
@@ -291,7 +326,7 @@ Protected paths are matched case-insensitively. The runner restores them before 
 | `AGFLOW_DB` | `data/agflow.db` | SQLite database file |
 | `AGFLOW_BACKUP_DIR` | `data/backups` | Hourly snapshots (24 hours), daily snapshots (newest 7) and start snapshots (newest 3), and the archive of each project a reset replaced (never pruned) |
 | `AGFLOW_WEB_DIST` | (unset) | Folder with the built web UI |
-| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, mark merged, unblock, message, project reset) and the allowed login they act as; `agflow start` reads it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
+| `AGFLOW_OPERATOR_TOKEN`, `AGFLOW_OPERATOR_USER` | (unset) | Token for the operator routes (goal, deadline, mark merged, unblock, message, project reset, secrets, agent levels) and the allowed login they act as; `agflow start` and `agflow secret` read it on the owner's laptop. See [docs/deploy-hub.md](docs/deploy-hub.md#operator-access) |
 | `AGFLOW_DEPENDENCIES_NEED_MERGE` | `0` | `1`: a dependency is done only once it is merged, not when it is accepted, so dependents start from a main branch that holds it |
 | `AGFLOW_AGENT_FETCH` | `0` | `1`: the hub downloads public web pages for Claude runner agents, for the lead and for the tasks the lead grants internet access; an agent that reads hostile text can then leak what its sandbox lets it read through the addresses it asks for. See [docs/deploy-hub.md](docs/deploy-hub.md#unattended-operation) |
 | `AGFLOW_LEAD_APPROVALS` | `0` | `1`: the agent holding the lead seat may answer the approval requests of other agents' Codex attempts: decline any of them with a reason, and approve them on a runner whose device policy does not reserve approvals to its owner, so a command the lead approves runs outside the sandbox on its owner's laptop without a person looking at it. |
@@ -331,7 +366,7 @@ For a hackathon run unattended, [Hackathon settings](docs/deploy-hub.md#hackatho
 
 Behind a proxy, set `AGFLOW_PUBLIC_URL` to the address people open in the browser, with `https://` if the proxy terminates TLS. A signed-in browser can change things only from the hub's own pages, which the hub recognises by this address or by the request's Host header.
 
-Durations use the units in their variable names. Production minimums are tick 5 seconds, recovery 30 seconds, and runner lease, stall, approval and submit timeout 5 minutes each. Runner profiles/models and local settings live in `runner.json`; M2 shows profiles in the UI but does not edit them there. Codex agents, workers and leads, reason at effort medium (gpt-6.1-sol's own default is low), and on a strong task at high; Claude agents keep the CLI's default effort, and use xhigh on a strong task.
+Durations use the units in their variable names. Production minimums are tick 5 seconds, recovery 30 seconds, and runner lease, stall, approval and submit timeout 5 minutes each. Runner profiles/models and local settings live in `runner.json`; M2 shows profiles in the UI but does not edit them there. Codex agents, workers and leads, reason at effort medium (gpt-6.1-sol's own default is low), and on a strong task at high; Claude agents keep the CLI's default effort, and use xhigh on a strong task. A task's or the project's effort wins over these ([Secrets, models and effort](#secrets-models-and-effort)).
 
 ### GitHub sign-in
 

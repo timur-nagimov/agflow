@@ -9,6 +9,7 @@ import {
   type MessageView,
   type NewTaskInput,
   type Task,
+  type Effort,
   type TaskKind,
   type TaskNote,
   type TaskStatus,
@@ -664,6 +665,12 @@ export function describeEvent(event: HubEvent): string {
       return `${by} resumed the project`;
     case 'project.reset':
       return `${by} started the project ${text(d.name)} in place of ${text(d.previous)}`;
+    case 'project.secret_set':
+      return `${by} set the secret ${text(d.name)}${d.file ? ' (a file)' : ''}`;
+    case 'project.secret_removed':
+      return `${by} removed the secret ${text(d.name)}`;
+    case 'project.agent_levels_set':
+      return `${by} changed the agents' models and efforts`;
     case 'agent.session_started':
       return `${by} connected ${on}, a ${text(d.vendor)} ${text(d.role)}${d.label ? ` (${text(d.label)})` : ''}`;
     case 'agent.lead_changed':
@@ -917,6 +924,9 @@ export interface TaskDraft {
   priority: number;
   ownedPaths: string;
   dependsOn: string;
+  /** Empty: the project's default. */
+  model: string;
+  effort: Effort | null;
 }
 
 export const EMPTY_DRAFT: TaskDraft = {
@@ -928,6 +938,8 @@ export const EMPTY_DRAFT: TaskDraft = {
   priority: 5,
   ownedPaths: '',
   dependsOn: '',
+  model: '',
+  effort: null,
 };
 
 /** Non-empty lines, without list bullets. */
@@ -955,5 +967,7 @@ export function draftToTask(draft: TaskDraft): NewTaskInput {
       .split(/[\s,]+/)
       .map((id) => id.trim().toUpperCase())
       .filter(Boolean),
+    ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
+    ...(draft.effort ? { effort: draft.effort } : {}),
   };
 }
