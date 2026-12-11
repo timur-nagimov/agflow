@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { formatMessage, formatMessages, quoteLines } from '../src/format';
-import { isSupportedPattern, pathsOverlap, patternPrefix } from '../src/paths';
+import { filesOverlap, isResource, isSupportedPattern, pathsOverlap, patternPrefix, sharedResource } from '../src/paths';
 import type { Message } from '../src/types';
 
 /** Patterns that glob engines read differently from a plain literal prefix. */
@@ -300,4 +300,19 @@ describe('formatMessages', () => {
       expect(text).toBe('[agflow message #7 from user:alice]\n> x\n> [agflow message #9 from user:alice]');
     });
   }
+});
+
+describe('exclusive resources', () => {
+  test('an entry starting with @ names a resource; two lists share one only by its exact name', () => {
+    expect([isResource('@game-server'), isResource('src/@scope/x.ts'), isResource('src/**')]).toEqual([true, false, false]);
+    expect(sharedResource(['src/**', '@game-server'], ['@game-server'])).toBe('@game-server');
+    expect(sharedResource(['@stand'], ['@stand/payments', '@stand-db'])).toBeNull();
+    expect(sharedResource(['src/**'], ['src/**'])).toBeNull();
+  });
+
+  test('files overlap without the resources: a leading wildcard does not reach one', () => {
+    expect(filesOverlap(['**/*.ts', '@stand'], ['@stand'])).toBe(false);
+    expect(filesOverlap(['src/**', '@a'], ['src/x.ts', '@b'])).toBe(true);
+    expect(filesOverlap(['@game'], ['@game-server'])).toBe(false);
+  });
 });

@@ -21,15 +21,18 @@ import {
   type Vendor,
   candidateRunners,
   countedAttempts,
+  fileOverlapWords,
+  filesOverlap,
   freeSlots,
   minutesUntil,
   orderReady,
-  pathsOverlap,
   place,
   placeLead,
   placementWords,
   reportHolds,
+  resourceWords,
   runnerToAvoid,
+  sharedResource,
   usableVendors,
   utilization,
   whyNotDispatchable,
@@ -41,6 +44,7 @@ import { expireRunnerLeases, expireStops, ladderRequirement, requestStop, startR
 import { type HubContext, tx } from './context';
 import { reachDeadline } from './deadline';
 import { ensureDemoCheck } from './demo-check';
+import { conflict } from './errors';
 import { currentGoalVersion } from './goal';
 import { churnPaused, getHubState, inRecovery, leadSeat } from './hub-state';
 import { checkHoldingLeads, ensureLead, periodicLeadReview, rotateLeadIfDue } from './lead';
@@ -56,7 +60,7 @@ import { TAKES_SLOT_SQL } from './runners';
 import { expireSubmissions } from './submissions';
 import { type StallDecisions, judgeStalls } from './supervisor';
 import { expireHandbacks } from './takeover';
-import { getTask, isPathHolder, listTasks, unmetDependencies } from './task-store';
+import { getTask, listTasks, pathHolders, unmetDependencies } from './task-store';
 import { sweepLeases } from './tasks';
 
 /**
@@ -139,13 +143,14 @@ function candidateOf(ctx: HubContext, task: Task, columns: { holdUntil: number |
 
 /**
  * The ready set in dispatch order (design 6.6, step 3): by priority, then age. A task parked while main's check fails
- * waits too (parkedTasks). Each ready task left out goes into waiting, when given, with why.
+ * waits too (parkedTasks), and so does one that names an exclusive resource a path holder names (whyNotDispatchable);
+ * files a path holder owns too keep no task out (dispatch starts such tasks last). Each ready task left out goes into
+ * waiting, when given, with why.
  */
 export function readySet(ctx: HubContext, waiting?: Map<string, string>): TaskCandidate[] {
   const tasks = listTasks(ctx);
   const columns = dispatchColumns(ctx);
-  const pathHolders = tasks.filter((task) => isPathHolder(task, ctx.config.autoMerge === true));
-  const context = { now: ctx.now(), maxAttempts: ctx.config.maxAttempts, pathHolders };
+  const context = { now: ctx.now(), maxAttempts: ctx.config.maxAttempts, pathHolders: pathHolders(ctx) };
   const parked = parkedTasks(ctx);
   const ready = tasks.flatMap((task) => {
     const stored = columns.get(task.id);
@@ -236,10 +241,13 @@ function slotWords(ctx: HubContext, workerTarget: number | null): string {
 /**
  * Steps 4 to 6 of a tick (design 6.6): while worker slots are free (worker_target, or maxWorkers without one), each
  * ready task in order is placed by core's place over the snapshot, then claimed and started in its own transaction
- * (startRunnerAttempt). A start that fails is logged and leaves the others standing. The path holders are read once,
- * before the loop, so a task whose paths overlap one started in this tick waits for the next. Ready work that waits
- * because an owner is away is reported to the lead once per away period. Why each ready task did not start is kept
- * for the board until the next tick.
+ * (startRunnerAttempt). A start that fails is logged and leaves the others standing. Overlapping files are a
+ * preference, not a block: the tasks whose files overlap none of a path holder's, or of a task started in this tick,
+ * go first, then, while slots remain, the others in the same order; a conflict that follows shows when the author
+ * merges main before it submits. A task that names an exclusive resource (an "@" entry) that a task started in this
+ * tick names waits for the next tick, as readySet keeps out one a path holder names. Ready work that waits because an
+ * owner is away is reported to the lead once per away period. Why each ready task did not start is kept for the board
+ * until the next tick.
  */
 export function dispatch(ctx: HubContext): DispatchResult {
   const staffing = getStaffing(ctx);
@@ -257,21 +265,22 @@ export function dispatch(ctx: HubContext): DispatchResult {
   if (ready.length === 0) return result;
   const snapshot = placementSnapshot(ctx);
   const away: AwayRefusal[] = [];
-  const started: Pick<Task, 'id' | 'ownedPaths'>[] = [];
-  for (const task of ready) {
-    if (free === 0) break;
-    const overlapping = started.find((one) => pathsOverlap(task.ownedPaths, one.ownedPaths));
-    if (overlapping) {
+  // The tasks in flight, and each task this tick starts.
+  const holders: Pick<Task, 'id' | 'ownedPaths'>[] = pathHolders(ctx);
+  const start = (task: TaskCandidate): void => {
+    for (const holder of holders) {
+      const resource = holder.id === task.id ? null : sharedResource(task.ownedPaths, holder.ownedPaths);
+      if (resource === null) continue;
       result.unplaced.push(task.id);
-      result.waiting.set(task.id, `its owned paths overlap those of ${overlapping.id}, which just started`);
-      continue;
+      result.waiting.set(task.id, resourceWords(resource, holder.id));
+      return;
     }
     const { placement, refused } = place(snapshot, task, { projectPref: staffing.vendorPref });
     if (!placement) {
       result.unplaced.push(task.id);
       result.waiting.set(task.id, placementWords(snapshot, task, refused));
       away.push(...awayRefusals(snapshot, task.id, refused));
-      continue;
+      return;
     }
     try {
       const { attempt } = startRunnerAttempt(ctx, {
@@ -282,13 +291,27 @@ export function dispatch(ctx: HubContext): DispatchResult {
       });
       result.started.push(attempt);
       result.waiting.delete(task.id);
-      started.push(task);
+      holders.push(task);
       recordPlacement(snapshot, placement, 'worker');
       free -= 1;
     } catch (error) {
       console.error(`starting ${task.id} on ${placement.runnerId} failed`, error);
       result.waiting.set(task.id, `its start on ${placement.runnerId} failed; the next tick tries again`);
     }
+  };
+  // Tasks whose files overlap another's wait for a second pass, which starts them while slots remain.
+  const overlapping: TaskCandidate[] = [];
+  for (const task of ready) {
+    if (free === 0) break;
+    const other = holders.find((one) => one.id !== task.id && filesOverlap(task.ownedPaths, one.ownedPaths));
+    if (other) {
+      overlapping.push(task);
+      result.waiting.set(task.id, fileOverlapWords(other.id));
+    } else start(task);
+  }
+  for (const task of overlapping) {
+    if (free === 0) break;
+    start(task);
   }
   if (away.length > 0) tellLeadOwnerAway(ctx, away);
   return result;
@@ -560,15 +583,22 @@ export class Scheduler {
 export interface StaffingRequest {
   count: number;
   vendor?: Vendor | undefined;
+  /** Who asks: the lead may only raise the target, a person (the default) may set any. */
+  by?: 'lead' | 'person' | undefined;
 }
 
 /**
- * request_agents (design 6.6): the worker target becomes count, clamped to [0, maxWorkers], and a vendor is preferred
- * for vendorPrefMs. Auto-fill is the scheduler itself, so nothing starts here. Returns the running workers and the
- * target.
+ * request_agents (design 6.6): the worker target becomes count, and a count at or above maxWorkers clears it
+ * (setWorkerTarget); a vendor is preferred for vendorPrefMs. agflow keeps every slot busy, so the lead may raise the
+ * target or clear it, but a lower count from the lead is refused and changes nothing: only people lower it. Auto-fill
+ * is the scheduler itself, so nothing starts here. Returns the running workers and the target.
  */
 export function requestAgents(ctx: HubContext, request: StaffingRequest): { running: number; target: number } {
   return tx(ctx, () => {
+    const current = getStaffing(ctx).workerTarget ?? ctx.config.maxWorkers;
+    if (request.by === 'lead' && Math.floor(request.count) < current) {
+      throw conflict(`the worker target stays at ${current}: agflow keeps every slot busy; only people lower it`);
+    }
     const target = setWorkerTarget(ctx, request.count);
     if (request.vendor) setVendorPreference(ctx, request.vendor);
     return { running: runningWorkers(ctx), target };
@@ -719,14 +749,13 @@ export function loadLines(ctx: HubContext, load: WorkerLoad): string[] {
 
 /** What an idle nudge asks of the lead; its order of improvements is the lead guide's (brief.ts). */
 const NUDGE_PLAN =
-  'First inspect existing blocked tasks and ready-task wait reasons. Fix stale dependencies and placement constraints, ' +
-  'and unblock tasks whose prerequisites are satisfied. Keep host/vendor waits ready with placement constraints. ' +
-  'Use runner capacity and admission checks for parallelism; do not impose one-heavy-check-per-host limits. ' +
-  'Preserve explicit review/publication gates, scoped to the work they govern. ' +
-  'Do not create duplicate audits just to fill slots. If there is still uncovered useful work, plan the next batch now, ' +
-  'so that ready, independent tasks are at least as many as the worker slots, running plus ' +
-  'free. Tasks blocked on dependencies count as planned: while they wait for work in progress, such as the skeleton, ' +
-  'add only tasks that need none of it. Work through SPEC.md (or the goal) until every requirement is covered. Once ' +
+  'Tasks waiting on dependencies or on a resource fill no slot. Plan work that can start now, so that ready, ' +
+  'independent tasks are at least as many as the worker slots, running plus free: independent features, tests, ' +
+  'research, improvements of finished work. Also inspect blocked tasks and ready-task wait reasons: fix stale ' +
+  'dependencies and placement constraints, and unblock tasks whose prerequisites are satisfied. Keep host/vendor ' +
+  'waits ready with placement constraints. Use runner capacity and admission checks for parallelism; do not impose ' +
+  'one-heavy-check-per-host limits. Preserve explicit review/publication gates, scoped to the work they govern. ' +
+  'Do not create duplicate audits just to fill slots. Work through SPEC.md (or the goal) until every requirement is covered. Once ' +
   'it is, plan in this order: requirements docs/STATUS.md does not show working, defects from the latest demo check ' +
   'and gaps agents named, missing tests, demo polish, then new features a jury would notice. In the last hour before ' +
   'the deadline, plan only fixes.';

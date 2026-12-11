@@ -62,3 +62,20 @@ export function pathsOverlap(a: readonly string[], b: readonly string[]): boolea
     }),
   );
 }
+
+/**
+ * Whether an owned-path entry names an exclusive resource rather than files: an entry starting with "@", such as
+ * "@game-server" or "@stand/payments". Two tasks that name the same resource never run at once.
+ */
+export const isResource = (entry: string): boolean => entry.startsWith('@');
+
+/** The first exclusive resource (isResource) both lists name, or null. Resources match by their exact name. */
+export function sharedResource(a: readonly string[], b: readonly string[]): string | null {
+  return a.find((entry) => isResource(entry) && b.includes(entry)) ?? null;
+}
+
+/** Whether two owned-path lists share files: pathsOverlap over their entries that are not resources. */
+export function filesOverlap(a: readonly string[], b: readonly string[]): boolean {
+  const files = (entries: readonly string[]) => entries.filter((entry) => !isResource(entry));
+  return pathsOverlap(files(a), files(b));
+}

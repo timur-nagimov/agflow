@@ -104,15 +104,18 @@ describe('why a ready task waits', () => {
     expect(reasonOf(ctx, id)).toBe(`no runner with the open profile can take it: ${open} draining`);
   });
 
-  test('a ready task out of the ready set says why: here, another task holds its owned paths', () => {
+  test('a ready task out of the ready set says why: here, another task holds a resource it names', () => {
     const { ctx } = createTestContext();
     noLeads(ctx);
     addRunner(ctx);
-    const holder = ready(ctx, { title: 'Parser', ownedPaths: ['src/parser/**'] });
+    const holder = ready(ctx, { title: 'Bot', ownedPaths: ['@game-server', 'bot/**'] });
     addRunnerAttempt(ctx, { taskId: holder });
-    const waiting = ready(ctx, { title: 'Lexer', ownedPaths: ['src/parser/lexer.ts'] });
+    const waiting = ready(ctx, { title: 'Tuning', ownedPaths: ['@game-server', 'tuning/**'] });
+    // Files a running task owns too do not keep a task out: it starts in the free slot.
+    const overlapping = ready(ctx, { title: 'Bot tests', ownedPaths: ['bot/test/**'] });
     runTick(ctx);
-    expect(reasonOf(ctx, waiting)).toBe(`its owned paths overlap those of ${holder}`);
+    expect(reasonOf(ctx, waiting)).toBe(`it waits for the resource @game-server, held by ${holder}`);
+    expect(getTask(ctx, overlapping).status).toBe('claimed');
   });
 
   test('a tick that starts no worker says why: a paused project, the churn guard or the recovery window', () => {
@@ -205,7 +208,7 @@ describe('GET /api/load', () => {
     const open = ready(ctx, { title: 'Open' });
     const backingOff = ready(ctx, { title: 'Backing off' });
     writeTask(ctx, backingOff, { nextDispatchAt: ctx.now() + HOUR });
-    ready(ctx, { title: 'Waits', dependsOn: [open] });
+    const waits = ready(ctx, { title: 'Waits', dependsOn: [open] });
     through(ctx, 'submitted');
     through(ctx, 'accepted');
     through(ctx, 'merged');
@@ -229,7 +232,33 @@ describe('GET /api/load', () => {
       deadline: { at: ctx.now() + 5 * HOUR, leftMs: 5 * HOUR },
       // Without AGFLOW_AUTO_MERGE nothing checks main.
       main: null,
+      runners: [{ id: runnerId, owner: 'alice', capacity: 2, busy: 1, state: 'ok' }],
+      // No tick has run, so only the dependency waits.
+      waits: [{ kind: 'dependencies', count: 1, examples: [waits] }],
     });
+  });
+
+  test('groups why ready tasks wait by kind, with the tasks blocked on dependencies', async () => {
+    const hub = createTestHub();
+    const { ctx } = hub;
+    noLeads(ctx);
+    const runnerId = addRunner(ctx);
+    setWorkerTarget(ctx, 1);
+    const first = ready(ctx, { title: 'First', priority: 1, ownedPaths: ['@stand'] });
+    const second = ready(ctx, { title: 'Second', priority: 2, ownedPaths: ['@stand'] });
+    const third = ready(ctx, { title: 'Third', priority: 3 });
+    const blocked = ready(ctx, { title: 'Later', dependsOn: [third] });
+    // The first tick fills the one slot; the next finds the second waiting for the resource the first holds.
+    runTick(ctx);
+    runTick(ctx);
+    const load = (await hub.call('GET', '/api/load', { user: 'alice', via: 'web' })).json as HubLoad;
+    expect(getTask(ctx, first).status).toBe('claimed');
+    expect(load.project.waits).toEqual([
+      { kind: 'resource', count: 1, examples: [second] },
+      { kind: 'dependencies', count: 1, examples: [blocked] },
+      { kind: 'target', count: 1, examples: [third] },
+    ]);
+    expect(load.project.runners).toEqual([{ id: runnerId, owner: 'alice', capacity: 2, busy: 1, state: 'ok' }]);
   });
 
   test("counts free slots and startable tasks as the lead's report does", async () => {

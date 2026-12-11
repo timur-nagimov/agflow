@@ -245,7 +245,7 @@ const fetchSubmission = defineTool(
 
 const requestAgents = defineTool(
   'request_agents',
-  "Lead: set how many workers agflow runs on runners, of any vendor, and why; agflow caps it at the project's limit, and 0 stops new starts without pausing the project. vendor names the vendor new workers prefer for the next hour.",
+  "Lead: agflow keeps every worker slot busy, up to the project's cap. Raise a worker target people lowered (a count at the cap or above clears it), and say why; you cannot lower it: only people do. vendor names the vendor new workers prefer for the next hour.",
   { count: StaffingInputSchema.shape.count, vendor: VendorSchema.optional(), reason: z.string().min(1).max(4000) },
   async ({ count, vendor, reason }, ctx) => {
     const { running, target } = await asAgent(ctx).staffing({ count, vendor, reason });

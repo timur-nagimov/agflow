@@ -11,6 +11,7 @@ import {
   isClosed,
   isDone,
   pathsOverlap,
+  sharedResource,
 } from '@agflow/core';
 import type { HubContext } from './context';
 import type { Emit } from './events';
@@ -343,14 +344,32 @@ export function isPathHolder(task: Pick<Task, 'status' | 'blockedKind'>, autoMer
   return task.status === 'blocked' && task.blockedKind !== null && HOLDING_BLOCKS.includes(task.blockedKind);
 }
 
+/** The tasks that hold their paths now (isPathHolder). */
+export function pathHolders(ctx: HubContext): Task[] {
+  const autoMerge = ctx.config.autoMerge === true;
+  return listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] }).filter((task) =>
+    isPathHolder(task, autoMerge),
+  );
+}
+
 /** Another task that holds paths overlapping the given task's, or null. */
 export function overlappingPathHolder(ctx: HubContext, task: Pick<Task, 'id' | 'ownedPaths'>): Task | null {
   if (task.ownedPaths.length === 0) return null;
-  const autoMerge = ctx.config.autoMerge === true;
-  return (
-    listTasks(ctx, { status: [...HOLDING_STATUSES, ...MERGE_HOLDING_STATUSES, 'blocked'] }).find(
-      (other) =>
-        other.id !== task.id && isPathHolder(other, autoMerge) && pathsOverlap(task.ownedPaths, other.ownedPaths),
-    ) ?? null
-  );
+  const overlaps = (other: Task) => other.id !== task.id && pathsOverlap(task.ownedPaths, other.ownedPaths);
+  return pathHolders(ctx).find(overlaps) ?? null;
+}
+
+/**
+ * Another task that holds its paths and names an exclusive resource (an "@" entry) the given task names too, with the
+ * resource; or null. Unlike overlapping files, which dispatch only puts last, a shared resource always waits.
+ */
+export function resourceHolder(
+  ctx: HubContext,
+  task: Pick<Task, 'id' | 'ownedPaths'>,
+): { holder: Task; resource: string } | null {
+  for (const holder of pathHolders(ctx)) {
+    const resource = holder.id === task.id ? null : sharedResource(task.ownedPaths, holder.ownedPaths);
+    if (resource !== null) return { holder, resource };
+  }
+  return null;
 }

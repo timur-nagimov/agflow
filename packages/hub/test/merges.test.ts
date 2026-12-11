@@ -314,9 +314,11 @@ describe('dependencies and paths with AGFLOW_AUTO_MERGE', () => {
   });
 
   test('accepted and merging work keeps holding its owned paths until it is merged', () => {
-    const { ctx, held, taskId } = setup({ ownedPaths: ['src/config/**'] });
+    const { ctx, held, taskId } = setup({ ownedPaths: ['src/config/**', '@config-service'] });
     acceptTask(ctx, taskId, 'user:alice');
-    const [overlapping] = createTasks(ctx, [newTask({ title: 'Tune the config', ownedPaths: ['src/config/**'] })], 'user:alice');
+    // Overlapping files alone would not keep it out of the ready set; the resource does.
+    const paths = ['src/config/**', '@config-service'];
+    const [overlapping] = createTasks(ctx, [newTask({ title: 'Tune the config', ownedPaths: paths })], 'user:alice');
     expect(overlappingPathHolder(ctx, overlapping!)?.id).toBe(taskId);
     expect(readySet(ctx).map((candidate) => candidate.id)).not.toContain(overlapping?.id);
     const [merge] = merges(ctx, held.runner.id);

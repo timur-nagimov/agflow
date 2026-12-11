@@ -14,6 +14,7 @@ import {
   type VendorSlot,
   candidateRunners,
   freeSlots,
+  groupWaits,
   isDispatchable,
   modelClass,
   orderReady,
@@ -26,6 +27,7 @@ import {
   runnerToAvoid,
   usableVendors,
   utilization,
+  waitKind,
   whyNotDispatchable,
   workerSlotsFree,
 } from '../src/scheduling';
@@ -439,14 +441,19 @@ describe('isDispatchable', () => {
     expect(isDispatchable(workflow, dispatch)).toBe(true);
   });
 
-  test('a path holder with overlapping paths keeps the task out; the task itself and other paths do not', () => {
-    const holders = [{ id: 'T-2', ownedPaths: ['src/parser/lexer.ts'] }];
-    expect(isDispatchable(candidate(), { ...dispatch, pathHolders: holders })).toBe(false);
+  test('a path holder that names the same @ resource keeps the task out; overlapping files do not', () => {
+    const files = [{ id: 'T-2', ownedPaths: ['src/parser/lexer.ts'] }];
+    expect(isDispatchable(candidate(), { ...dispatch, pathHolders: files })).toBe(true);
+    const resource = [{ id: 'T-2', ownedPaths: ['@stand/payments'] }];
+    const stand = candidate({ ownedPaths: ['src/**', '@stand/payments'] });
+    expect(isDispatchable(stand, { ...dispatch, pathHolders: resource })).toBe(false);
+    // Resources match by their exact name, and the task itself holds nothing against itself.
     const others = [
-      { id: 'T-1', ownedPaths: ['src/parser/**'] },
-      { id: 'T-3', ownedPaths: ['docs/**'] },
+      { id: 'T-1', ownedPaths: ['@stand/payments'] },
+      { id: 'T-3', ownedPaths: ['@stand', '@stand/payments-db'] },
     ];
-    expect(isDispatchable(candidate(), { ...dispatch, pathHolders: others })).toBe(true);
+    const own = candidate({ id: 'T-1', ownedPaths: ['@stand/payments'] });
+    expect(isDispatchable(own, { ...dispatch, pathHolders: others })).toBe(true);
   });
 });
 
@@ -466,11 +473,55 @@ describe('whyNotDispatchable', () => {
     expect(why({ ownedPaths: ['.claude/settings.json'] })).toBe(
       'it owns paths runner agents may not change, so it waits for a live chat',
     );
-    const holders = [{ id: 'T-2', ownedPaths: ['src/parser/lexer.ts'] }];
-    expect(why({}, { ...dispatch, pathHolders: holders })).toBe('its owned paths overlap those of T-2');
+    const holders = [{ id: 'T-2', ownedPaths: ['src/parser/lexer.ts', '@game-server'] }];
+    expect(why({ ownedPaths: ['@game-server'] }, { ...dispatch, pathHolders: holders })).toBe(
+      'it waits for the resource @game-server, held by T-2',
+    );
     expect(why({ nextDispatchAt: NOW + 90_000 })).toBe('it waits 2 min after an infrastructure failure');
     expect(why({ dispatchHoldUntil: NOW + 1 })).toBe("it waits up to 1 min for a runner's late work");
     expect(why({ counted: 3 })).toBe('it used all 3 of its attempts');
+  });
+});
+
+describe('waitKind and groupWaits', () => {
+  test("each of the scheduler's reasons has its kind", () => {
+    const view = snapshot([runner({ id: 'R-1', openAttempts: 2 })]);
+    const full = placementWords(view, candidate(), place(view, candidate(), { projectPref: null }).refused);
+    expect([full, waitKind(full)]).toEqual(['no runner can take it: R-1 full', 'runners']);
+    const reasons: [string, string][] = [
+      ['no runner can take it: R-1 offline; R-2 claude quota used up', 'runners'],
+      ['no runner can take it: R-1 claude quota used up, codex at its quota ceiling', 'quota'],
+      ['it waits up to 40 s for its preferred vendor codex: R-1 codex owner away', 'quota'],
+      ['it requires codex: R-1 not the required vendor', 'runners'],
+      ['its owned paths overlap those of T-1: it starts once no task without an overlap is waiting', 'overlap'],
+      ['it waits for the resource @game-server, held by T-2', 'resource'],
+      ['it waits for its dependencies', 'dependencies'],
+      ['it waits for a worker slot: the worker target is 2', 'target'],
+      ['it waits for a worker slot: AGFLOW_MAX_WORKERS is 6', 'target'],
+      ['the project is paused', 'hold'],
+      ['it waits 2 min after an infrastructure failure', 'hold'],
+      ["it waits for main's check to pass (T-9 fixes it), up to 5 more min", 'hold'],
+    ];
+    expect(reasons.map(([reason]) => [reason, waitKind(reason)])).toEqual(reasons);
+  });
+
+  test('groups by kind in the order the Load page shows them, with a few example tasks each', () => {
+    const groups = groupWaits(
+      [
+        ['T-1', 'it waits for a worker slot: the worker target is 2'],
+        ['T-2', 'it waits for its dependencies'],
+        ['T-3', 'it waits for a worker slot: the worker target is 2'],
+        ['T-4', 'no runner can take it: R-1 full'],
+        ['T-5', 'it waits for a worker slot: the worker target is 2'],
+      ],
+      2,
+    );
+    expect(groups).toEqual([
+      { kind: 'runners', count: 1, examples: ['T-4'] },
+      { kind: 'dependencies', count: 1, examples: ['T-2'] },
+      { kind: 'target', count: 3, examples: ['T-1', 'T-3'] },
+    ]);
+    expect(groupWaits([])).toEqual([]);
   });
 });
 

@@ -72,11 +72,15 @@ export function getStaffing(ctx: HubContext): Staffing {
   };
 }
 
-/** Sets project.worker_target, clamped to [0, maxWorkers]; 0 stops new dispatches without pausing. Returns it. */
+/**
+ * Sets project.worker_target: a count at or above maxWorkers clears it, so the project uses every slot up to the cap;
+ * 0 stops new dispatches without pausing. Returns the target that holds now.
+ */
 export function setWorkerTarget(ctx: HubContext, count: number): number {
-  const target = Math.min(Math.max(0, Math.floor(count)), ctx.config.maxWorkers);
-  ctx.db.query('UPDATE project SET worker_target = $target WHERE id = 1').run({ target });
-  return target;
+  const target = Math.max(0, Math.floor(count));
+  const stored = target >= ctx.config.maxWorkers ? null : target;
+  ctx.db.query('UPDATE project SET worker_target = $target WHERE id = 1').run({ target: stored });
+  return stored ?? ctx.config.maxWorkers;
 }
 
 /** The scheduler prefers the vendor for vendorPrefMs, after the ladder's requirement and the task's vendorHint. */

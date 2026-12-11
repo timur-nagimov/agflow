@@ -92,13 +92,13 @@ describe('the idle nudge', () => {
         '- alice claude: ok, 5-hour 40%, weekly 12%, resets in 2 h 59 min',
         'Deadline: 2026-10-26 17:20 UTC, 5 h 19 min left.',
         '',
-        'First inspect existing blocked tasks and ready-task wait reasons.',
+        'Tasks waiting on dependencies or on a resource fill no slot. Plan work that can start now, so that ready, ' +
+          'independent tasks are at least as many as the worker slots, running plus free: independent features, ' +
+          'tests, research, improvements of finished work.',
       ].join('\n'),
     );
     for (const part of [
-      // While the skeleton runs, the tasks waiting for it are planned already.
-      'Tasks blocked on dependencies count as planned: while they wait for work in progress, such as the skeleton, add ' +
-        'only tasks that need none of it.',
+      'Also inspect blocked tasks and ready-task wait reasons',
       'Work through SPEC.md (or the goal) until every requirement is covered.',
       // The lead guide's order (brief.ts).
       'Once it is, plan in this order: requirements docs/STATUS.md does not show working, defects from the latest ' +
@@ -282,7 +282,39 @@ test('unplaceable ready tasks do not hide idle slots; the nudge names the actual
   expect(nudgeIdleLead(ctx)).toBeNull();
   clock.advance(ctx.config.idleNudgeMs);
   const body = nudgeIdleLead(ctx)?.body;
-  expect(body).toContain('First inspect existing blocked tasks');
+  expect(body).toContain('Also inspect blocked tasks and ready-task wait reasons');
   expect(body).toContain('required runner(s): R-99');
   expect(body).toContain('Do not create duplicate audits');
+});
+
+test('tasks waiting on dependencies or a resource fill no slot; tasks whose files overlap a running one do', () => {
+  const { ctx, clock } = idleProject();
+  // R-2's two free slots: the running worker on R-1 holds the resource and the files.
+  ctx.db.run(`UPDATE tasks SET contract = json_set(contract, '$.ownedPaths', json('["src/**","@stand"]')) WHERE id = 'T-1'`);
+  const [first] = createTasks(ctx, [newTask({ title: 'Needs the stand', ownedPaths: ['@stand'] })], 'user:alice');
+  createTasks(
+    ctx,
+    [
+      newTask({ title: 'After it', dependsOn: [first?.id as string] }),
+      newTask({ title: 'After it too', dependsOn: [first?.id as string] }),
+    ],
+    'user:alice',
+  );
+  expect(workerLoad(ctx)).toMatchObject({ freeSlots: 2, ready: 1, dispatchable: 0, blockedOnDependencies: 2 });
+  nudgeIdleLead(ctx);
+  clock.advance(ctx.config.idleNudgeMs);
+  const body = nudgeIdleLead(ctx)?.body;
+  expect(body).toStartWith('Only 0 ready task(s) are dispatchable, fewer than the 3 worker slot(s)');
+  expect(body).toContain(`- ${first?.id}: it waits for the resource @stand, held by T-1`);
+  expect(body).toContain('Tasks waiting on dependencies or on a resource fill no slot. Plan work that can start now');
+
+  // Tasks whose files overlap the running worker's can start: three of them cover the three slots.
+  createTasks(
+    ctx,
+    ['a', 'b', 'c'].map((name) => newTask({ title: name, ownedPaths: [`src/${name}.ts`] })),
+    'user:alice',
+  );
+  expect(workerLoad(ctx)).toMatchObject({ freeSlots: 2, ready: 4, dispatchable: 3 });
+  clock.advance(ctx.config.idleNudgeIntervalMs);
+  expect(nudgeIdleLead(ctx)).toBeNull();
 });

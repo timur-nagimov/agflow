@@ -179,6 +179,9 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
 
     runners: () => request<RunnerList>('GET', '/api/runners'),
     load: () => request<HubLoad>('GET', '/api/load'),
+    /** request_agents for a person: any count; one at the cap or above clears the target. */
+    setWorkerTarget: (count: number) =>
+      request<{ running: number; target: number }>('POST', '/api/staffing', { count, reason: 'set on the Load page' }),
     updateRunner: async (id: string, patch: RunnerPatch) =>
       (await request<{ runner: Runner }>('PATCH', `/api/runners/${encodeURIComponent(id)}`, patch)).runner,
     retireRunner: async (id: string): Promise<void> => {

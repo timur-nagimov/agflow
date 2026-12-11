@@ -1,7 +1,11 @@
-import type { AccountLoad, HubLoad } from '@agflow/core';
+import type { AccountLoad, HubLoad, ProjectLoad } from '@agflow/core';
+import { type FormEvent, useState } from 'react';
+import { api } from '../api';
 import { Empty, ErrorBox, Fact, Loading, PageHead, Section } from '../components';
+import { useAction } from '../hooks';
 import { useHub } from '../hub';
 import {
+  WAIT_KIND_NAMES,
   accountName,
   accountStateText,
   accountTone,
@@ -10,8 +14,11 @@ import {
   overCeiling,
   queueText,
   resetText,
+  runnerLoadText,
   slotText,
   slotsText,
+  targetCount,
+  waitGroupText,
   windowText,
   workersText,
 } from '../load';
@@ -50,8 +57,87 @@ export function LoadView() {
           </div>
         )}
       </Section>
+      <IdleSection project={load.data.project} onChange={load.reload} />
       <ProjectSection load={load.data} />
     </div>
+  );
+}
+
+/**
+ * Why worker slots idle: the worker target, which people set here (the lead may only raise it), each runner's slots,
+ * and why the work that waits does not start, by kind.
+ */
+function IdleSection({ project, onChange }: { project: ProjectLoad; onChange: () => void }) {
+  const { workers, runners, waits } = project;
+  return (
+    <Section title="Why slots idle">
+      <dl className="facts">
+        <Fact label="Workers">{workersText(workers)}</Fact>
+        {runners.map((runner) => (
+          <Fact key={runner.id} label={`${runner.id} · ${runner.owner}`}>
+            {runnerLoadText(runner)}
+          </Fact>
+        ))}
+      </dl>
+      {/* Keyed by the target, so the field shows a target changed elsewhere. */}
+      <TargetForm key={String(workers.target)} workers={workers} onChange={onChange} />
+      {waits.length === 0 ? (
+        <p className="hint">No ready task waits, and none waits on dependencies.</p>
+      ) : (
+        <dl className="facts">
+          {waits.map((group) => (
+            <Fact key={group.kind} label={WAIT_KIND_NAMES[group.kind]}>
+              {waitGroupText(group)}
+            </Fact>
+          ))}
+        </dl>
+      )}
+      <p className="hint">
+        Ready tasks start in every free worker slot, up to the target. Tasks whose files overlap a running task's start
+        after the others; a task that names a resource (an @ owned path) another task holds waits for it. Each task's
+        board card says why it waits.
+      </p>
+    </Section>
+  );
+}
+
+/** The worker target: people lower or raise it; "Use every slot" clears it, so the cap holds. */
+function TargetForm({ workers, onChange }: { workers: ProjectLoad['workers']; onChange: () => void }) {
+  const [text, setText] = useState(String(workers.target ?? workers.cap));
+  const action = useAction();
+  const count = targetCount(text);
+  const set = async (next: number) => {
+    const outcome = await action.run(() => api.setWorkerTarget(next));
+    if (outcome.ok) {
+      setText(String(outcome.value.target));
+      onChange();
+    }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (count !== null) void set(count);
+  };
+  return (
+    <form className="row" onSubmit={submit}>
+      <label>
+        Worker target{' '}
+        <input
+          type="number"
+          min={0}
+          max={workers.cap}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          style={{ width: '6em' }}
+        />
+      </label>
+      <button className="primary" disabled={count === null || action.busy}>
+        Set target
+      </button>
+      <button type="button" disabled={workers.target === null || action.busy} onClick={() => void set(workers.cap)}>
+        Use every slot
+      </button>
+      {action.error ? <span className="error">{action.error}</span> : null}
+    </form>
   );
 }
 

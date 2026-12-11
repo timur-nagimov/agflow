@@ -1,4 +1,4 @@
-import type { PlacementRefusal } from './scheduling';
+import type { PlacementRefusal, WaitGroup } from './scheduling';
 
 export type Vendor = 'claude' | 'codex';
 export type AgentRole = 'lead' | 'worker';
@@ -685,6 +685,23 @@ export interface ProjectLoad {
   deadline: { at: number | null; leftMs: number | null };
   /** main's check (AGFLOW_AUTO_MERGE); null until one passed or failed. */
   main: MainHealth | null;
+  /** Every runner that is not retired, with its worker slots: why slots idle reads next to them. */
+  runners: RunnerLoad[];
+  /**
+   * Why work does not fill the slots: the ready tasks' wait reasons from the scheduler's last tick, and the tasks
+   * blocked on dependencies, grouped by kind (groupWaits).
+   */
+  waits: WaitGroup[];
+}
+
+/** A runner on the Load page: its worker slots, all and taken, and whether it can take a worker now. */
+export interface RunnerLoad {
+  id: string;
+  owner: string;
+  capacity: number;
+  busy: number;
+  /** 'ok' when it can take a worker now (a free slot and a usable vendor); otherwise why placement passes it over. */
+  state: 'ok' | PlacementRefusal;
 }
 
 /**

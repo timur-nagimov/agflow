@@ -4,7 +4,7 @@
 // hub builds the snapshot from its database, and the scheduler and rejectTask's ladder step 1 read it through these
 // functions. Pure, with no zod at run time, so the web UI may import it too (X-48).
 import type { VendorRequirement } from './ladder';
-import { pathsOverlap } from './paths';
+import { sharedResource } from './paths';
 import { liveChatOnly, needsOpenProfile, openProfileReason } from './protected-paths';
 import type { StartRefusal } from './runner-protocol';
 import type {
@@ -329,14 +329,24 @@ export interface DispatchContext {
   pathHolders: readonly Pick<Task, 'id' | 'ownedPaths'>[];
 }
 
+/** Why a task waits for an exclusive resource (an "@" owned-path entry) another task holds: a hard block. */
+export const resourceWords = (resource: string, holder: string): string =>
+  `it waits for the resource ${resource}, held by ${holder}`;
+
+/** Why a task whose files overlap another task's waits: it starts after the tasks without an overlap. */
+export const fileOverlapWords = (other: string): string =>
+  `its owned paths overlap those of ${other}: it starts once no task without an overlap is waiting`;
+
 /** Whole minutes from now until a time, at least 1, for a reason people read. */
 export const minutesUntil = (at: number, now: number): number => Math.max(1, Math.ceil((at - now) / 60_000));
 
 /**
  * Why a task is not in the ready set (design 6.6, step 3), in one line for the board; null when it is. The ready set
  * holds a task that is ready with its dependencies done; with no open attempt; with no path that no runner agent may
- * change (such a task stays ready for live chats); with no overlap with a path holder; whose next_dispatch_at and
- * dispatch_hold_until have come; and with counted attempts below the ladder's limit. The first rule it fails is why.
+ * change (such a task stays ready for live chats); naming no exclusive resource (an "@" entry) a path holder names;
+ * whose next_dispatch_at and dispatch_hold_until have come; and with counted attempts below the ladder's limit. The
+ * first rule it fails is why. Files a path holder owns too keep no task out: dispatch only starts such a task after
+ * those without an overlap (fileOverlapWords).
  */
 export function whyNotDispatchable(task: TaskCandidate, context: DispatchContext): string | null {
   const { now } = context;
@@ -344,10 +354,10 @@ export function whyNotDispatchable(task: TaskCandidate, context: DispatchContext
   if (!task.dependenciesDone) return 'it waits for its dependencies';
   if (task.openAttempt) return 'its last attempt is still stopping';
   if (liveChatOnly(task)) return 'it owns paths runner agents may not change, so it waits for a live chat';
-  const holder = context.pathHolders.find(
-    (other) => other.id !== task.id && pathsOverlap(task.ownedPaths, other.ownedPaths),
-  );
-  if (holder) return `its owned paths overlap those of ${holder.id}`;
+  for (const other of context.pathHolders) {
+    const resource = other.id === task.id ? null : sharedResource(task.ownedPaths, other.ownedPaths);
+    if (resource !== null) return resourceWords(resource, other.id);
+  }
   if (task.nextDispatchAt !== null && task.nextDispatchAt > now) {
     return `it waits ${minutesUntil(task.nextDispatchAt, now)} min after an infrastructure failure`;
   }
@@ -366,6 +376,61 @@ export function isDispatchable(task: TaskCandidate, context: DispatchContext): b
 /** The ready set in dispatch order: by priority (0 the most urgent), then age, oldest first. A new array. */
 export function orderReady<T extends Pick<TaskCandidate, 'priority' | 'createdAt'>>(tasks: readonly T[]): T[] {
   return [...tasks].sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt);
+}
+
+/**
+ * What a ready task waits for, by kind (waitKind): runners full, offline or unfit for it; an account's quota; files
+ * another task owns too; an exclusive resource; its dependencies; the worker target or cap; or a hold (a paused
+ * project, the churn guard, recovery, a backoff, a runner's late work, main's check and the like).
+ */
+export type WaitKind = 'runners' | 'quota' | 'overlap' | 'resource' | 'dependencies' | 'target' | 'hold';
+
+/** The kinds in the order the Load page lists them. */
+export const WAIT_KINDS: readonly WaitKind[] = ['runners', 'quota', 'overlap', 'resource', 'dependencies', 'target', 'hold'];
+
+/** The quota refusals of PLACEMENT_REFUSAL_WORDS. */
+const QUOTA_WORDS = (['exhausted', 'paid_usage', 'owner_away', 'ceiling'] as const).map(
+  (refusal) => PLACEMENT_REFUSAL_WORDS[refusal],
+);
+
+/**
+ * The kind of a wait reason as the scheduler words it (whyNotDispatchable, placementWords, the hub's slot and hold
+ * words). Placement that names a full or offline runner is the runners' kind, one that names only quota refusals the
+ * quota's; anything not recognised is a hold.
+ */
+export function waitKind(reason: string): WaitKind {
+  if (reason.startsWith('its owned paths overlap')) return 'overlap';
+  if (reason.startsWith('it waits for the resource ')) return 'resource';
+  if (reason.startsWith('it waits for a worker slot')) return 'target';
+  if (reason.includes('dependencies')) return 'dependencies';
+  const placement =
+    reason.startsWith('no runner') ||
+    reason.startsWith('it requires ') ||
+    reason.startsWith('it waits for required runner') ||
+    reason.includes('preferred vendor');
+  if (!placement) return 'hold';
+  if (/\b(full|offline)\b/.test(reason)) return 'runners';
+  return QUOTA_WORDS.some((words) => reason.includes(words)) ? 'quota' : 'runners';
+}
+
+/** Wait reasons of one kind: how many, and the first few task ids. */
+export interface WaitGroup {
+  kind: WaitKind;
+  count: number;
+  examples: string[];
+}
+
+/** Wait reasons grouped by kind (waitKind), in WAIT_KINDS order, with at most `examples` task ids each; no empty ones. */
+export function groupWaits(waits: Iterable<readonly [taskId: string, reason: string]>, examples = 3): WaitGroup[] {
+  const groups = new Map<WaitKind, WaitGroup>();
+  for (const [taskId, reason] of waits) {
+    const kind = waitKind(reason);
+    const group = groups.get(kind) ?? { kind, count: 0, examples: [] };
+    group.count += 1;
+    if (group.examples.length < examples) group.examples.push(taskId);
+    groups.set(kind, group);
+  }
+  return WAIT_KINDS.flatMap((kind) => groups.get(kind) ?? []);
 }
 
 // ---------------------------------------------------------------------------

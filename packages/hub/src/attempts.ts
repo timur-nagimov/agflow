@@ -113,7 +113,7 @@ import {
   getTask,
   listTasks,
   move,
-  overlappingPathHolder,
+  resourceHolder,
   setAgentTask,
   strandedDependents,
   writeTask,
@@ -1008,9 +1008,10 @@ function attemptModel(ctx: HubContext, attempt: Attempt): AgentRole {
 /**
  * Whether a rejection can go back to its author (design 6.9, step 1): the author's attempt is holding and resumable, on
  * an online runner where its vendor is usable for the attempt's model (attemptModel), by core's usableVendors over the
- * placement snapshot (X-46), and no other task holds paths that overlap the task's. It needs no free slot: a resume is
- * no start, and its runner takes it even when full, for as long as the review round lasts. Review rounds are the
- * ladder's.
+ * placement snapshot (X-46), and no other task holds an exclusive resource (an "@" entry) the task names. Files another
+ * task owns too do not stop it, as they do not stop dispatch: a conflict shows when the author merges main before it
+ * submits. It needs no free slot: a resume is no start, and its runner takes it even when full, for as long as the
+ * review round lasts. Review rounds are the ladder's.
  */
 export function authorCanResume(ctx: HubContext, task: Task, attempt: Attempt): boolean {
   if (attempt.status !== 'holding' || !attempt.resumable || attempt.runnerId === null) return false;
@@ -1019,7 +1020,7 @@ export function authorCanResume(ctx: HubContext, task: Task, attempt: Attempt): 
   if (!runner || runner.state !== 'online') return false;
   const usable = usableVendors(snapshot, runner, attemptModel(ctx, attempt)).usable;
   if (!usable.some(({ slot }) => slot.vendor === attempt.vendor)) return false;
-  return overlappingPathHolder(ctx, task) === null;
+  return resourceHolder(ctx, task) === null;
 }
 
 export interface RejectionInput {
