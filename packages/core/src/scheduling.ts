@@ -407,6 +407,7 @@ export function waitKind(reason: string): WaitKind {
     reason.startsWith('no runner') ||
     reason.startsWith('it requires ') ||
     reason.startsWith('it waits for required runner') ||
+    reason.startsWith('it needs a runner with the open profile') ||
     reason.includes('preferred vendor');
   if (!placement) return 'hold';
   if (/\b(full|offline)\b/.test(reason)) return 'runners';

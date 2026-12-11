@@ -225,6 +225,44 @@ describe('dispatch', () => {
     expect(reason()).toBe(`it waits for the resource @game-server, held by ${bot}`);
   });
 
+  test('a task put off for its files keeps the @ resource it names from lower-priority tasks', () => {
+    const { ctx } = schedulerContext();
+    addRunner(ctx);
+    addRunner(ctx);
+    const [bot] = tasks(ctx, { title: 'Bot', priority: 5, ownedPaths: ['bot/**'] });
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([bot]);
+    const [strategy, tools] = tasks(
+      ctx,
+      { title: 'Strategy', priority: 0, ownedPaths: ['bot/strategy.ts', '@game-server'] },
+      { title: 'Tools', priority: 9, ownedPaths: ['tools/**', '@game-server'] },
+    );
+    // One slot left. The strategy overlaps the bot's files, and the tools, which name its resource, go after it.
+    tx(ctx, () => setWorkerTarget(ctx, 2));
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([strategy]);
+    const reason = (id: string) => withWaitReason(ctx, getTask(ctx, id)).waitReason;
+    expect(reason(tools as string)).toBe(`it waits for the resource @game-server, held by ${strategy}`);
+  });
+
+  test('overlapping tasks that name the same @ resource never start together in the second pass', () => {
+    const { ctx } = schedulerContext();
+    addRunner(ctx);
+    addRunner(ctx);
+    const [app] = tasks(ctx, { title: 'App', priority: 1, ownedPaths: ['src/**'] });
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([app]);
+    const [x, y, tools] = tasks(
+      ctx,
+      { title: 'X', priority: 1, ownedPaths: ['src/x.ts', '@db'] },
+      { title: 'Y', priority: 2, ownedPaths: ['src/y.ts', '@db'] },
+      { title: 'Tools', priority: 9, ownedPaths: ['tools/**', '@db'] },
+    );
+    // Three slots are free, and only the first of the three that name @db starts.
+    expect(tick(ctx).map(([taskId]) => taskId)).toEqual([x]);
+    const reason = (id: string) => withWaitReason(ctx, getTask(ctx, id)).waitReason;
+    expect(reason(x as string)).toBeNull();
+    expect(reason(y as string)).toBe(`it waits for the resource @db, held by ${x}`);
+    expect(reason(tools as string)).toBe(`it waits for the resource @db, held by ${x}`);
+  });
+
   test("request_agents' vendor steers placement until vendorPrefMs has passed", () => {
     const { ctx, clock } = schedulerContext();
     const runnerId = addRunner(ctx, { vendors: ['claude', 'codex'] });

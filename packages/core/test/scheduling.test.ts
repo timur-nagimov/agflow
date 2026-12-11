@@ -493,6 +493,8 @@ describe('waitKind and groupWaits', () => {
       ['no runner can take it: R-1 claude quota used up, codex at its quota ceiling', 'quota'],
       ['it waits up to 40 s for its preferred vendor codex: R-1 codex owner away', 'quota'],
       ['it requires codex: R-1 not the required vendor', 'runners'],
+      ['it needs a runner with the open profile (owns AGENTS.md), and no runner has that profile', 'runners'],
+      ['no runner with the open profile can take it: R-2 full', 'runners'],
       ['its owned paths overlap those of T-1: it starts once no task without an overlap is waiting', 'overlap'],
       ['it waits for the resource @game-server, held by T-2', 'resource'],
       ['it waits for its dependencies', 'dependencies'],
@@ -601,6 +603,8 @@ describe('placementWords', () => {
     expect(placementWords(standardOnly, greenfield, [])).toBe(
       'it needs a runner with the open profile (owns AGENTS.md), and no runner has that profile',
     );
+    // The Load page counts it under runners: a runner with the open profile would take it.
+    expect(waitKind(placementWords(standardOnly, greenfield, []))).toBe('runners');
     // With an open runner that cannot take it now, its refusal is named.
     const busy = snapshot([runner(), runner({ id: 'R-2', profile: 'open', capacity: 1, openAttempts: 1 })]);
     const { refused } = place(busy, greenfield, { projectPref: null });

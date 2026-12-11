@@ -287,6 +287,20 @@ test('unplaceable ready tasks do not hide idle slots; the nudge names the actual
   expect(body).toContain('Do not create duplicate audits');
 });
 
+test('at full load, a ready backlog no runner could take as slots free does not hide the coming idle slots', () => {
+  const { ctx, clock } = idleProject();
+  // Every slot busy, and three ready tasks for a runner that is not there.
+  addRunnerAttempt(ctx, { runnerId: 'R-2' });
+  addRunnerAttempt(ctx, { runnerId: 'R-2' });
+  createTasks(ctx, Array.from({ length: 3 }, () => newTask({ placement: { runnerIds: ['R-99'] } })), 'user:alice');
+  expect(workerLoad(ctx)).toMatchObject({ running: 3, freeSlots: 0, ready: 3, dispatchable: 0 });
+  expect(nudgeIdleLead(ctx)).toBeNull();
+  clock.advance(ctx.config.idleNudgeMs);
+  const body = nudgeIdleLead(ctx)?.body;
+  expect(body).toStartWith('Only 0 ready task(s) are dispatchable, fewer than the 3 worker slot(s) (3 running, 0 free).');
+  expect(body).toContain('required runner(s): R-99');
+});
+
 test('tasks waiting on dependencies or a resource fill no slot; tasks whose files overlap a running one do', () => {
   const { ctx, clock } = idleProject();
   // R-2's two free slots: the running worker on R-1 holds the resource and the files.

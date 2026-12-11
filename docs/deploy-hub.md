@@ -311,8 +311,8 @@ after a change. The details are in the
   agent whose check fails hears which task fixes `main`, and when the failure is not from its change it calls
   `declare_blocked`: agflow then parks the task instead of blocking it. The attempt is replaced, which counts no
   failure, asks for a handoff note and tells nobody, and the task waits, ready, with the board saying why, until
-  `main`'s check passes, or 45 minutes at most. The lead's situation report names the parked tasks, and the idle
-  nudge counts them as dispatchable. An agent that stalls while its last submission failed this way is parked the
+  `main`'s check passes, or 45 minutes at most. The lead's situation report and the idle nudge name the parked
+  tasks, which fill no slot for the nudge. An agent that stalls while its last submission failed this way is parked the
   same way. A pass afterwards tells people and the lead, and cancels the fix task if nobody has started it.
   The Load page shows where the check of `main` passed, or since when it fails. Only runners of this release
   (runner protocol 4) that can prepare dependencies, as `agflow runner status` shows, check `main`, so deploy the hub
@@ -351,8 +351,8 @@ Two more settings are on by default:
 
 - **The idle nudge, `AGFLOW_IDLE_NUDGE_SECONDS` (60) and `AGFLOW_IDLE_NUDGE_MINUTES` (5).** Removes: a person noticing
   that workers sit idle and telling the lead to plan more. While a runner lead holds the seat and the dispatchable
-  ready tasks (those the scheduler may start once a worker slot is free; a task parked for a failing `main` counts as
-  one) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
+  ready tasks (those the scheduler may start now, or at full load those a runner could take as its slots free; a task
+  parked for a failing `main` counts as none) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
   the lead one message: the worker slots, the ready, parked, blocked, submitted and accepted tasks, each account's
   quota, the time left to the deadline, and what to plan next (the spec until it is covered, then the requirements
   `docs/STATUS.md` does not show working, the demo check's defects and the gaps agents named, missing tests, demo
