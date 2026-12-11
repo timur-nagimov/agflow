@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { tx } from '../src/context';
+import { emptySeat } from '../src/hub-state';
 import { addAgent } from './helpers';
 import { createTestHub } from './http-helpers';
 
@@ -49,5 +51,51 @@ describe('message routes', () => {
     const worker = addAgent(hub.ctx, 'bob');
     expect((await hub.call('GET', '/api/brief', { user: 'bob', agent: worker.id })).json.brief).toContain(`agflow brief for ${worker.id}`);
     expect((await hub.call('GET', '/api/brief', { user: 'bob' })).status).toBe(403);
+  });
+});
+
+describe('bulk standing rule retirement', () => {
+  test('seat holder retires agents rules only, atomically and with a recorded reason; people retire any', async () => {
+    const hub = createTestHub();
+    const lead = addAgent(hub.ctx, 'alice', 'lead');
+    const worker = addAgent(hub.ctx, 'bob');
+    const post = (body: string, agent?: string) => hub.call('POST', '/api/messages', {
+      user: 'alice', via: 'web', ...(agent ? { agent } : {}), body: { to: 'all', body, standingRule: true },
+    });
+    const people = (await post('Keep this human instruction')).json.message.id;
+    const first = (await post('Old convention', lead.id)).json.message.id;
+    const second = (await post('Another convention', lead.id)).json.message.id;
+    const retire = (ids: number[], options: { user?: string; agent?: string; via?: 'web' | 'cli' } = { user: 'alice', agent: lead.id }, reason = 'Replaced by a shorter rule') =>
+      hub.call('POST', '/api/rules/retire', { ...options, body: { ids, reason } });
+    expect((await retire([first], { user: 'bob', agent: worker.id })).status).toBe(403);
+    expect((await retire([first], { user: 'bob', via: 'cli' })).status).toBe(403);
+    expect((await retire([first], {})).status).toBe(401);
+    expect((await retire([first, people])).status).toBe(403);
+    expect((await hub.call('GET', '/api/rules', { user: 'alice', via: 'web' })).json.rules).toHaveLength(3);
+    expect((await retire([first, second], undefined, '  ')).status).toBe(400);
+    expect((await retire([first, 999])).status).toBe(404);
+    expect((await retire([first, second, first])).json).toEqual({ ok: true });
+    const event = hub.ctx.db.query("SELECT data FROM events WHERE type = 'rule.removed' ORDER BY id LIMIT 1").get() as { data: string };
+    expect(JSON.parse(event.data)).toEqual({ id: first, reason: 'Replaced by a shorter rule' });
+    expect((await retire([people], { user: 'bob', via: 'web' })).json).toEqual({ ok: true });
+    const all = await hub.call('GET', '/api/rules?includeRetired=true', { user: 'alice', via: 'web' });
+    expect(all.json.rules).toHaveLength(3);
+    expect(all.json.rules.every((rule: { ruleActive: boolean }) => !rule.ruleActive)).toBe(true);
+    expect(all.json.stats).toMatchObject({ count: 0, characters: 0, shown: 0 });
+  });
+
+  test('a former lead cannot retire rules after the seat moves', async () => {
+    const hub = createTestHub();
+    const former = addAgent(hub.ctx, 'alice', 'lead');
+    const rule = await hub.call('POST', '/api/messages', {
+      user: 'alice', agent: former.id, body: { to: 'all', body: 'Old convention', standingRule: true },
+    });
+    tx(hub.ctx, (emit) => emptySeat(hub.ctx, emit, 'user:alice', former.id));
+    const current = addAgent(hub.ctx, 'bob', 'lead');
+    const retire = (user: string, agent: string) => hub.call('POST', '/api/rules/retire', {
+      user, agent, body: { ids: [rule.json.message.id], reason: 'Superseded' },
+    });
+    expect((await retire('alice', former.id)).status).toBe(403);
+    expect((await retire('bob', current.id)).status).toBe(200);
   });
 });

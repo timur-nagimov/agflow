@@ -12,12 +12,13 @@ import {
   openProfileReason,
   quoteLines,
 } from '@agflow/core';
+import { getAgent } from './agents';
 import { findAttempt, listAttempts, unpushedHead } from './attempt-store';
 import { attentionLines, attentionTasks } from './attention';
 import type { HubContext } from './context';
 import { listEvents } from './events';
 import { clipGoal, currentGoalVersion, getCurrentGoal } from './goal';
-import { type LeadNoteRow, holdsSeat, leadNoteFromRow } from './hub-state';
+import { type LeadNoteRow, holdsSeat, leadNoteFromRow, seatHolderId } from './hub-state';
 import { parkedTasks } from './main-check';
 import { listStandingRules, unreadFor } from './messages';
 import { getProject } from './project';
@@ -57,6 +58,8 @@ export const BRIEF_LEAD_HANDOFF_LIMIT = 1000;
 export const TASK_PACK_PATH = '.agflow/run/task.md';
 
 export interface BriefOptions {
+  /** Collects the ids of the standing rules the brief shows (standingRuleStats). */
+  ruleIds?: number[] | undefined;
   helloCode?: string | undefined;
   leadSeatTakenBy?: Agent | null | undefined;
 }
@@ -153,9 +156,9 @@ function messagesSection(ctx: HubContext, agent: Agent): string {
   return `## Messages\n${unread} unread.${unread > 0 ? ' Call `check_inbox` to read them.' : ''}`;
 }
 
-/** A runner agent gets the runner variant (design 10); options apply to live chats only. */
+/** A runner agent gets the runner variant (design 10); hello and seat-taken options apply to live chats only. */
 export function buildBrief(ctx: HubContext, agent: Agent, options: BriefOptions = {}): string {
-  if (agent.origin === 'runner') return runnerBrief(ctx, agent);
+  if (agent.origin === 'runner') return runnerBrief(ctx, agent, options);
   const project = getProject(ctx);
   // The brief briefs a lead only while the agent holds the seat, whatever its role column says.
   const lead = holdsSeat(ctx, agent.id);
@@ -179,13 +182,13 @@ export function buildBrief(ctx: HubContext, agent: Agent, options: BriefOptions 
     parts.push(leadGuide(ctx, LEAD_GUIDE));
     // The report comes last, but its room is counted first: the goal and the rules cannot push it out.
     const report = situationReport(ctx);
-    const { goal, rules } = goalAndRules(ctx, room - [...parts, report].join('\n\n').length);
+    const { goal, rules } = goalAndRules(ctx, room - [...parts, report].join('\n\n').length, options.ruleIds);
     return `${clip([...parts, goal, rules, report].join('\n\n'), room)}\n\n${messages}`;
   }
   parts.push(WORKER_GUIDE);
   // The task's room is counted first, as a lead's report is: the goal and the rules share what the other parts leave.
   const task = yourTask(ctx, agent, Math.min(BRIEF_TASK_LIMIT, room - parts.join('\n\n').length - 2));
-  const { goal, rules } = goalAndRules(ctx, room - [...parts, task].join('\n\n').length);
+  const { goal, rules } = goalAndRules(ctx, room - [...parts, task].join('\n\n').length, options.ruleIds);
   return `${clip([...parts, goal, rules, task].join('\n\n'), room)}\n\n${messages}`;
 }
 
@@ -201,11 +204,11 @@ function goalSection(ctx: HubContext, limit: number): string {
  * the rules take up to RULES_LIMIT, keeping what the goal needs of GOAL_FLOOR for it, so a short goal leaves the rest
  * of its floor to the rules; the goal takes the rest, up to GOAL_LIMIT, and never less than GOAL_FLOOR.
  */
-function goalAndRules(ctx: HubContext, left: number): { goal: string; rules: string } {
+function goalAndRules(ctx: HubContext, left: number, ruleIds?: number[]): { goal: string; rules: string } {
   // The separators before the goal and the rules, and the goal's section at its floor.
   const separators = 4;
   const floor = goalSection(ctx, GOAL_FLOOR).length;
-  const rules = standingRules(ctx, Math.min(RULES_LIMIT, left - separators - floor));
+  const rules = standingRules(ctx, Math.min(RULES_LIMIT, left - separators - floor), ruleIds);
   const heading = '## Goal (v000)\n'.length;
   const goal = goalSection(ctx, Math.max(GOAL_FLOOR, Math.min(GOAL_LIMIT, left - separators - heading - rules.length)));
   return { goal, rules };
@@ -219,7 +222,7 @@ function goalAndRules(ctx: HubContext, left: number): { goal: string; rules: str
  * lead's first turn is no wake-up when nothing is unread, so the brief may be the only report it gets. A review's
  * agent gets the review guide.
  */
-function runnerBrief(ctx: HubContext, agent: Agent): string {
+function runnerBrief(ctx: HubContext, agent: Agent, options: BriefOptions): string {
   const project = getProject(ctx);
   const lead = holdsSeat(ctx, agent.id);
   const attempt = agent.attemptId ? findAttempt(ctx, agent.attemptId) : null;
@@ -238,7 +241,7 @@ function runnerBrief(ctx: HubContext, agent: Agent): string {
   const after = [handoff, lead ? situationReport(ctx) : null].filter((part) => part !== null);
   const messages = messagesSection(ctx, agent);
   const room = RUNNER_BRIEF_LIMIT - messages.length - 2;
-  const { goal, rules } = goalAndRules(ctx, room - [...before, ...after].join('\n\n').length);
+  const { goal, rules } = goalAndRules(ctx, room - [...before, ...after].join('\n\n').length, options.ruleIds);
   return `${clip([...before, goal, rules, ...after].join('\n\n'), room)}\n\n${messages}`;
 }
 
@@ -570,6 +573,7 @@ function rulesSection(
   limit: number,
   show: (rule: Message) => string,
   ask: string,
+  ruleIds?: number[],
 ): string {
   if (rules.length === 0) return `${heading}\nNone.`;
   const lines = [heading];
@@ -581,6 +585,7 @@ function rulesSection(
     const reserve = index === rules.length - 1 ? 0 : countRoom;
     if (size + 1 + line.length + reserve > limit) break;
     lines.push(line);
+    ruleIds?.push(rule.id);
     size += 1 + line.length;
   }
   const left = rules.length - (lines.length - 1);
@@ -594,7 +599,7 @@ function rulesSection(
  * may set rules too, for the project's conventions) follow under a heading of their own, quoted, since an agent wrote
  * them, and share what people's leave of the limit.
  */
-function standingRules(ctx: HubContext, limit = RULES_LIMIT): string {
+function standingRules(ctx: HubContext, limit = RULES_LIMIT, ruleIds?: number[]): string {
   const rules = listStandingRules(ctx).reverse();
   const isLeads = (rule: Message): boolean => rule.from.startsWith('agent:');
   const byLead = rules.filter(isLeads);
@@ -604,6 +609,7 @@ function standingRules(ctx: HubContext, limit = RULES_LIMIT): string {
     limit,
     (rule) => `- #${rule.id}: ${clip(rule.body, RULE_LIMIT)}`,
     'a person',
+    ruleIds,
   );
   if (byLead.length === 0) return people;
   const lead = rulesSection(
@@ -612,6 +618,7 @@ function standingRules(ctx: HubContext, limit = RULES_LIMIT): string {
     limit - people.length - 2,
     (rule) => `- #${rule.id} by ${rule.from}:\n${quotedWithin(rule.body, RULE_LIMIT)}`,
     'the lead',
+    ruleIds,
   );
   return `${people}\n\n${lead}`;
 }
@@ -819,4 +826,26 @@ export function situationReport(ctx: HubContext): string {
     size += 1 + line.length;
   }
   return clip(events.length > 0 ? `${head}\nRecent events:\n${events.join('\n')}` : head, REPORT_LIMIT);
+}
+
+/** The active standing rules against what a brief shows of them. */
+export interface StandingRuleStats {
+  count: number;
+  /** Their bodies' characters, all counted. */
+  characters: number;
+  /** How many of them the lead's brief shows, or, while the seat is empty, as many as RULES_LIMIT holds. */
+  shown: number;
+  /** Whether shown counts the brief of the lead holding the seat. */
+  lead: boolean;
+}
+
+/** The active standing rules' number and characters, and how many of them the lead's brief shows (rule compaction). */
+export function standingRuleStats(ctx: HubContext): StandingRuleStats {
+  const rules = listStandingRules(ctx);
+  const ruleIds: number[] = [];
+  const holder = seatHolderId(ctx);
+  if (holder !== null) buildBrief(ctx, getAgent(ctx, holder), { ruleIds });
+  else standingRules(ctx, RULES_LIMIT, ruleIds);
+  const characters = rules.reduce((sum, rule) => sum + rule.body.length, 0);
+  return { count: rules.length, characters, shown: ruleIds.length, lead: holder !== null };
 }

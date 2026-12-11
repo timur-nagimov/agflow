@@ -182,6 +182,12 @@ export const SubmitInputSchema = z.strictObject({
   branch: BranchSchema.optional(),
   headSha: CommitShaSchema.optional(),
 });
+/** Retire active standing rules together, recording why they no longer apply. */
+export const RetireRulesInputSchema = z.strictObject({
+  ids: z.array(z.number().int().positive()).min(1).max(200),
+  reason: z.string().trim().min(1).max(4000),
+});
+
 export const ReasonInputSchema = z.strictObject({ reason: z.string().min(1).max(4000) });
 export const ImpossibleInputSchema = z.strictObject({ evidence: z.string().min(1).max(8000) });
 export const HandoffInputSchema = z.strictObject({ note: z.string().min(1).max(16_000) });

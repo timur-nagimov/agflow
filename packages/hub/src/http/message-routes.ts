@@ -1,11 +1,11 @@
-import { AckInputSchema, SendMessageInputSchema } from '@agflow/core';
-import { buildBrief } from '../brief';
+import { AckInputSchema, RetireRulesInputSchema, SendMessageInputSchema } from '@agflow/core';
+import { buildBrief, standingRuleStats } from '../brief';
 import type { HubContext } from '../context';
 import { badRequest, forbidden } from '../errors';
 import { holdsSeat } from '../hub-state';
-import { ackMessages, listMessages, listStandingRules, removeStandingRule, sendMessage, takeInbox } from '../messages';
+import { ackMessages, listMessages, listStandingRules, removeStandingRule, retireStandingRules, sendMessage, takeInbox } from '../messages';
 import type { App } from './app';
-import { actor, agentOf, agentOrHuman, human, intParam, principal, readBody } from './util';
+import { actor, agentOf, agentOrHuman, human, intParam, leadBody, principal, readBody } from './util';
 
 export function mountMessageRoutes(app: App, ctx: HubContext): void {
   app.get('/api/messages', (c) => {
@@ -51,7 +51,13 @@ export function mountMessageRoutes(app: App, ctx: HubContext): void {
 
   app.get('/api/rules', (c) => {
     principal(c);
-    return c.json({ rules: listStandingRules(ctx) });
+    return c.json({ rules: listStandingRules(ctx, c.req.query('includeRetired') === 'true'), stats: standingRuleStats(ctx) });
+  });
+
+  app.post('/api/rules/retire', async (c) => {
+    const { lead, body: { ids, reason } } = await leadBody(c, ctx, RetireRulesInputSchema);
+    retireStandingRules(ctx, ids, reason, actor(lead));
+    return c.json({ ok: true });
   });
 
   app.delete('/api/rules/:id', (c) => {

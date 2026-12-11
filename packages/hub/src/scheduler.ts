@@ -52,6 +52,7 @@ import { getProject, getStaffing, setVendorPreference, setWorkerTarget } from '.
 import { listAccounts, markOwnerAwayTold, probeUnknownResets } from './quota';
 import { type ClockCheck, checkClock } from './recovery';
 import { expireReviews, tasksUnderReview } from './review';
+import { nudgeRuleCompaction } from './rule-compaction';
 import { TAKES_SLOT_SQL } from './runners';
 import { expireSubmissions } from './submissions';
 import { type StallDecisions, judgeStalls } from './supervisor';
@@ -463,6 +464,7 @@ export function runTick(ctx: HubContext): TickResult {
   if (inRecovery(ctx)) return held(ctx, { clock, recovering: true, reconciled: null, lead: null, started: [] });
   const reconciled = reconcile(ctx);
   duty('the deadline', () => reachDeadline(ctx), false);
+  duty('standing rule compaction', () => nudgeRuleCompaction(ctx), null);
   duty('the merge queue', () => queueMerges(ctx), null);
   duty("main's check", () => queueMainCheck(ctx), null);
   duty("main's fix task", () => retryFixTask(ctx), null);

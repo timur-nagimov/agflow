@@ -1,7 +1,7 @@
 import { type Agent, type Message, type MessageView, parseTarget } from '@agflow/core';
 import { type HubContext, tx } from './context';
 import type { Emit } from './events';
-import { badRequest, notFound } from './errors';
+import { badRequest, forbidden, notFound } from './errors';
 import { holdsSeat } from './hub-state';
 
 export interface MessageRow {
@@ -160,19 +160,41 @@ export function listMessages(ctx: HubContext, filter: MessageFilter = {}): Messa
   }));
 }
 
-export function listStandingRules(ctx: HubContext): Message[] {
+/** The active standing rules, oldest first; with includeRetired, the retired ones too. */
+export function listStandingRules(ctx: HubContext, includeRetired = false): Message[] {
   const rows = ctx.db
-    .query('SELECT * FROM messages WHERE standing_rule = 1 AND rule_active = 1 ORDER BY id')
-    .all() as MessageRow[];
+    .query('SELECT * FROM messages WHERE standing_rule = 1 AND ($all = 1 OR rule_active = 1) ORDER BY id')
+    .all({ all: includeRetired ? 1 : 0 }) as MessageRow[];
   return rows.map(rowToMessage);
 }
 
-export function removeStandingRule(ctx: HubContext, id: number, actor: string): void {
+/** Retires one active standing rule (rule.removed, with the reason when one is given). */
+export function removeStandingRule(ctx: HubContext, id: number, actor: string, reason?: string): void {
   tx(ctx, (emit) => {
     const result = ctx.db
       .query('UPDATE messages SET rule_active = 0 WHERE id = $id AND standing_rule = 1 AND rule_active = 1')
       .run({ id });
     if (result.changes === 0) throw notFound(`standing rule ${id}`);
-    emit({ type: 'rule.removed', actor, data: { id } });
+    emit({ type: 'rule.removed', actor, data: reason === undefined ? { id } : { id, reason } });
+  });
+}
+
+/**
+ * Retires several active standing rules at once, with a reason, or none of them: a person may retire any rule, the
+ * lead (an agent holding the seat) only rules that agents wrote. People's rules stay with people.
+ */
+export function retireStandingRules(ctx: HubContext, ids: readonly number[], reason: string, actor: string): void {
+  tx(ctx, () => {
+    const agentId = actor.startsWith('agent:') ? actor.slice('agent:'.length) : null;
+    if (agentId !== null && !holdsSeat(ctx, agentId)) throw forbidden('only the lead or a person can retire standing rules');
+    const active = new Map(listStandingRules(ctx).map((rule) => [rule.id, rule]));
+    for (const id of ids) {
+      const rule = active.get(id);
+      if (!rule) throw notFound(`standing rule ${id}`);
+      if (agentId !== null && !rule.from.startsWith('agent:')) {
+        throw forbidden(`standing rule ${id} is a person's: only people retire people's rules`);
+      }
+    }
+    for (const id of new Set(ids)) removeStandingRule(ctx, id, actor, reason);
   });
 }
