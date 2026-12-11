@@ -392,9 +392,10 @@ Two more settings are on by default:
   ready tasks (those the scheduler may start now, or at full load those a runner could take as its slots free; a task
   parked for a failing `main` counts as none) are fewer than the worker slots, busy or free, for `AGFLOW_IDLE_NUDGE_SECONDS` without a break, the hub sends
   the lead one message: the worker slots, the ready, parked, blocked, submitted and accepted tasks, each account's
-  quota, the time left to the deadline, and what to plan next (the spec until it is covered, then the requirements
-  `docs/STATUS.md` does not show working, the demo check's defects and the gaps agents named, missing tests, demo
-  polish and new features, and only fixes in the last hour). Tasks waiting on dependencies or on a resource (an `@`
+  quota, the current and next stage and the time left to the deadline, and what to plan next (the spec until it is
+  covered, then, in a product, the requirements `docs/STATUS.md` does not show working, the demo check's defects and
+  the gaps agents named, missing tests, demo polish and new features, and only fixes in the last hour; in a game or an
+  ops hackathon, the order its guide gives). Tasks waiting on dependencies or on a resource (an `@`
   owned path another task holds) fill no slot, so the nudge asks for work that can start now: independent features,
   tests, research, improvements of finished work. So a lead whose every slot is busy hears too, before the work runs
   out; its situation report says why ready tasks wait (a resource, quota, a full runner, no free slot) and names the
