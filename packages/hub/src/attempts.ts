@@ -36,6 +36,7 @@ import {
   leadAttemptId,
   localPinRefs,
   modelClass,
+  resolveModel,
   plannedTaskMove,
   quoteLines,
   restoreSet,
@@ -90,6 +91,7 @@ import { HubError, badRequest, conflict, forbidden, notFound } from './errors';
 import type { Emit } from './events';
 import { assembleHandoffNote, failoverNote, handoffWritten } from './handoff';
 import { emptySeat, insertLeadNote, seatHolderId, takeSeat } from './hub-state';
+import { attemptEffort, getAgentLevels } from './levels';
 import { insertMessage } from './messages';
 import { placementSnapshot } from './placement';
 import { getProject } from './project';
@@ -199,14 +201,20 @@ export function buildAttemptSpec(
   const successor = isSuccessor(ctx, attempt);
   const review = task === null ? null : reviewTarget(ctx, task.id);
   const feedback = Boolean(task?.feedback);
+  const levels = getAgentLevels(ctx);
+  const effort = attemptEffort(levels, attempt.role, task);
   return {
     attemptId: attempt.id,
     taskId: attempt.taskId,
     role: attempt.role,
     vendor: attempt.vendor,
-    model,
+    // The task's model, else the project's for the attempt's model class; null: the runner's.
+    model:
+      model ?? resolveModel(levels, { role: attempt.role, vendor: attempt.vendor, tier: task?.tier, model: task?.model }),
     // Only a strong task names its tier: a start without one is standard to every runner, the older ones included.
     ...(task?.tier === 'strong' ? { tier: 'strong' as const } : {}),
+    // The gateway leaves it out for a runner older than protocol 6, as it does the tier for one older than 3.
+    ...(effort !== null ? { effort } : {}),
     fence: attempt.fence,
     hubUrl: ctx.config.publicUrl,
     repo: { url: getProject(ctx).repo, mainBranch: ctx.config.mainBranch },
@@ -270,7 +278,7 @@ export function startRunnerAttempt(ctx: HubContext, input: StartAttemptInput): S
     const runner = findRunnerRow(ctx, input.runnerId);
     if (!runner) throw notFound(`runner ${input.runnerId}`);
     const task = checkStart(ctx, input);
-    if (task?.placement) {
+    if (task?.placement || task?.model) {
       const snapshot = placementSnapshot(ctx);
       const slot = snapshot.runners.find((slot) => slot.id === input.runnerId);
       const refusal = slot && taskPlacementRefusal(task, slot, input.vendor);
@@ -992,17 +1000,18 @@ export function ladderRequirement(ctx: HubContext, taskId: string): LadderRequir
 // ---------------------------------------------------------------------------
 
 /**
- * The model an attempt runs (modelClass): its role's, or the lead's when its start named the strong tier. A resume
- * keeps the model of the start, so a tier the task got since (update_task) does not count.
+ * The key of the model an attempt runs (core's modelKey): the model its start named, else its model class, its role's
+ * or the lead's when its start named the strong tier. A resume keeps the model of the start, so a model or tier the
+ * task got since (update_task) does not count.
  */
-function attemptModel(ctx: HubContext, attempt: Attempt): AgentRole {
+function attemptModel(ctx: HubContext, attempt: Attempt): string {
   const row = ctx.db
     .query(
-      `SELECT json_extract(payload, '$.attempt.tier') AS tier FROM runner_commands
-       WHERE attempt_id = $attemptId AND kind = 'start_attempt' ORDER BY rowid DESC LIMIT 1`,
+      `SELECT json_extract(payload, '$.attempt.tier') AS tier, json_extract(payload, '$.attempt.model') AS model
+       FROM runner_commands WHERE attempt_id = $attemptId AND kind = 'start_attempt' ORDER BY rowid DESC LIMIT 1`,
     )
-    .get({ attemptId: attempt.id }) as { tier: string | null } | null;
-  return modelClass(attempt.role, row?.tier === 'strong' ? 'strong' : undefined);
+    .get({ attemptId: attempt.id }) as { tier: string | null; model: string | null } | null;
+  return row?.model ?? modelClass(attempt.role, row?.tier === 'strong' ? 'strong' : undefined);
 }
 
 /**

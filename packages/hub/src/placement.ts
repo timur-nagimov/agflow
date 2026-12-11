@@ -3,6 +3,7 @@
 // share this one view of runners, their vendor holds and refusals, their open attempts and the owners' accounts.
 import type { PlacementSnapshot, RunnerSlot, VendorSlot } from '@agflow/core';
 import type { HubContext } from './context';
+import { getAgentLevels } from './levels';
 import { accountViews } from './quota';
 import { type RunnerRow, findRunnerRows, runnerInfo, vendorHolds } from './runners';
 
@@ -40,7 +41,8 @@ function runnerSlot(row: RunnerRow): RunnerSlot {
 }
 
 /**
- * What placement reads now: every runner that is not retired, in id order, and every account. The scheduler updates
+ * What placement reads now: every runner that is not retired, in id order, every account, and the project's agent
+ * levels. The scheduler updates
  * it after each placement it makes in one tick; anything else builds a new one.
  */
 export function placementSnapshot(ctx: HubContext): PlacementSnapshot {
@@ -49,5 +51,6 @@ export function placementSnapshot(ctx: HubContext): PlacementSnapshot {
     quotaUnknownMs: ctx.config.quotaUnknownMs,
     runners: findRunnerRows(ctx).map(runnerSlot),
     accounts: accountViews(ctx),
+    levels: getAgentLevels(ctx),
   };
 }

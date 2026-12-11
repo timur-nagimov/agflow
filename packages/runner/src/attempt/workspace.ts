@@ -244,6 +244,7 @@ export async function prepareOpened(
     taskPack: spec.taskPack,
     brief,
     identity: deps.config().commitIdentity,
+    secrets: spec.secrets,
   });
   ensureSharedCaches(paths);
   const git = { vault, local };

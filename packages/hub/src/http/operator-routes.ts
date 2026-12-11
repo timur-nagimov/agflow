@@ -4,11 +4,13 @@
 // this.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
+  AgentLevelsInputSchema,
   DeadlineInputSchema,
   MarkMergedInputSchema,
   NoteInputSchema,
   type OperatorProject,
   ProjectResetInputSchema,
+  SecretInputSchema,
   SendMessageInputSchema,
   UpdateGoalInputSchema,
 } from '@agflow/core';
@@ -16,12 +18,15 @@ import type { Context } from 'hono';
 import type { HubContext } from '../context';
 import { unauthorized } from '../errors';
 import { updateGoal } from '../goal';
+import { setAgentLevels } from '../levels';
 import { sendMessage } from '../messages';
 import { getProject, setDeadline } from '../project';
 import { resetProject } from '../reset';
+import { listSecrets, removeSecret, setSecret } from '../secrets';
 import { countTasks } from '../task-store';
 import { markMerged, unblockTask } from '../tasks';
 import type { App, AppEnv } from './app';
+import { secretName } from './secret-routes';
 import { readBody } from './util';
 
 /** The header that carries the operator token. */
@@ -88,6 +93,30 @@ export function mountOperatorRoutes(app: App, ctx: HubContext): void {
       tasks: countTasks(ctx),
     };
     return c.json(answer);
+  });
+
+  // agflow secret: names only, never a value, in every answer (secrets.ts).
+  app.get('/api/operator/secrets', (c) => {
+    operator(c);
+    return c.json({ secrets: listSecrets(ctx) });
+  });
+
+  app.put('/api/operator/secrets/:name', async (c) => {
+    const who = operator(c);
+    const name = secretName(c.req.param('name'));
+    const { value, file } = await readBody(c, SecretInputSchema);
+    return c.json(setSecret(ctx, { name, value, file }, who));
+  });
+
+  app.delete('/api/operator/secrets/:name', (c) => {
+    const who = operator(c);
+    removeSecret(ctx, secretName(c.req.param('name')), who);
+    return c.json({ ok: true });
+  });
+
+  app.put('/api/operator/agent-levels', async (c) => {
+    const who = operator(c);
+    return c.json(setAgentLevels(ctx, await readBody(c, AgentLevelsInputSchema), who));
   });
 
   // A new project in place of the current one (agflow start): reset.ts says what goes and what stays.

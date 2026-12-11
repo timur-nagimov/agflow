@@ -8,6 +8,7 @@ import { loginCommand, logoutCommand, statusCommand } from './login';
 import { mcpCommand } from './mcp/server';
 import { OPERATOR_TOKEN_HELP, operatorTokenCommand } from './operator-token';
 import { RUNNER_HELP, runnerCommand } from './runner-command';
+import { SECRET_HELP, secretCommand } from './secret';
 import { START_HELP, startCommand } from './start';
 
 export const HELP = `agflow ${AGFLOW_VERSION}
@@ -23,7 +24,7 @@ Usage:
 Runners:
 ${RUNNER_HELP}
 Projects:
-${START_HELP}${OPERATOR_TOKEN_HELP}
+${START_HELP}${OPERATOR_TOKEN_HELP}${SECRET_HELP}
 Run by Claude Code and Codex, not by people:
   agflow mcp --vendor claude|codex
   agflow mcp --vendor claude|codex --runner
@@ -44,6 +45,7 @@ const commands: Record<string, Command> = {
   runner: runnerCommand,
   start: (args, io) => startCommand(args, io),
   'operator-token': (args, io) => operatorTokenCommand(args, io),
+  secret: (args, io) => secretCommand(args, io),
 };
 
 export async function main(argv: string[], io: Io = stdio): Promise<number> {

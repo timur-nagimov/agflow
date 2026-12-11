@@ -31,13 +31,16 @@ export const RESUME_STOP_REASON = 'the attempt resumes';
 
 /** A resume's spec: the recorded one with the command's fence, token, task pack, restore set and acceptance ids. */
 export function resumedSpec(recorded: StoredAttemptSpec, command: ResumeInput): AttemptSpec {
+  // The record keeps no secrets: a resume runs with the ones it carries, or none.
+  const { secrets: _stored, ...spec } = recorded;
   return {
-    ...recorded,
+    ...spec,
     fence: command.fence,
     agentToken: command.agentToken,
     taskPack: command.taskPack ?? recorded.taskPack,
     restore: command.restore,
     acceptanceIds: command.acceptanceIds,
+    ...(command.secrets ? { secrets: command.secrets } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ import { tx } from '../src/context';
 import { listEvents } from '../src/events';
 import { BAD_MESSAGE_CLOSE, Gateway, type GatewayOptions, HUB_ERROR_CLOSE, type LinkSocket } from '../src/gateway';
 import { findRunnerRow, getRunner, identifyRunner, markRetired, markVendorNotReady } from '../src/runners';
+import { setSecret } from '../src/secrets';
 import { createTasks } from '../src/tasks';
 import { type AnswerHooks, FakeConnection, FakeRunner, connectFakeRunner, settle } from './fake-runner';
 import { addRunnerAttempt, createTestContext, newTask, sampleCommands, testVendor } from './helpers';
@@ -812,6 +813,42 @@ test.each([2, 3])("hub-first upgrade: protocol %i gets a strong task's tier only
   expect(start.attempt.taskId).toBe(task.id);
   if (protocol === 2) expect(start.attempt).not.toHaveProperty('tier');
   else expect(start.attempt.tier).toBe('strong');
+});
+
+test.each([5, 6])('hub-first upgrade: protocol %i gets the effort and the secrets only from protocol 6', async (protocol) => {
+  const { ctx, gateway, token } = setup();
+  const runner = await connectFakeRunner(ctx, gateway, { token, protocol });
+  setSecret(ctx, { name: 'DATS_TOKEN', value: 'token-value-1', file: false }, 'user:alice');
+  setSecret(ctx, { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true }, 'user:alice');
+  const [task] = createTasks(
+    ctx,
+    [newTask({ title: 'Play the game', tier: 'strong', model: 'claude-opus-5-5', effort: 'max' })],
+    'user:alice',
+  );
+  if (!task) throw new Error('no task');
+  const { command } = startRunnerAttempt(ctx, { runnerId: 'R-1', taskId: task.id, role: 'worker', vendor: 'claude' });
+  await settle();
+  const start = runner.commands.at(-1)?.command;
+  if (start?.kind !== 'start_attempt') throw new Error('no start reached the runner');
+  // The model is protocol 1's field; the tier protocol 3's.
+  expect(start.attempt).toMatchObject({ model: 'claude-opus-5-5', tier: 'strong' });
+  if (protocol === 5) {
+    expect(start.attempt).not.toHaveProperty('effort');
+    expect(start.attempt).not.toHaveProperty('secrets');
+  } else {
+    expect(start.attempt.effort).toBe('max');
+    expect(start.attempt.secrets).toEqual([
+      { name: 'DATS_TOKEN', value: 'token-value-1', file: false },
+      { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true },
+    ]);
+  }
+  // Neither the stored command nor any event holds a value.
+  const payload = ctx.db.query('SELECT payload FROM runner_commands WHERE id = $id').get({ id: command.id }) as {
+    payload: string;
+  };
+  expect(payload.payload).not.toContain('token-value-1');
+  expect(payload.payload).not.toContain('secrets');
+  expect(JSON.stringify(listEvents(ctx.db, { limit: 1000 }))).not.toContain('token-value-1');
 });
 
 test.each([false, true])('gateway persists hello adoption before replay and acknowledges the skipped settings tail (sparse=%s)', async (sparse) => {

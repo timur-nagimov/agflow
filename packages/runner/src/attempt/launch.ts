@@ -15,6 +15,7 @@ import type { RunnerPaths } from '../paths';
 import { type ProcessIdentity, processIdentity, recordGroup } from '../processes';
 import { profileOf } from '../profile';
 import { VENDOR_PINS, vendorPlatform } from '../vendor/pins';
+import { secretEnv } from '../run-dir';
 import type { PreparedWorkspace } from './workspace';
 
 /** The CLI version a new attempt of the vendor starts with: this platform's pin. */
@@ -115,13 +116,15 @@ export function buildLaunch(input: LaunchInput): AgentLaunch {
     role: spec.role,
     model: resolveModel(spec, config),
     tier: spec.tier ?? 'standard',
+    ...(spec.effort ? { effort: spec.effort } : {}),
     cliVersion: input.cliVersion,
     clone: workspace.clone,
     baseCheckout: workspace.baseCheckout?.path ?? null,
     projectConfigVerified: workspace.projectConfigVerified,
     // Claude: the private /tmp/agf/<id>; Codex: the tool commands' TMPDIR inside the clone (design 7.6).
     tmpDir: workspace.tmpDir ?? workspace.runDir.tmp,
-    env,
+    // The secrets reach the agent and its commands, never the bridge (bridgeOf keeps the AGFLOW_ variables only).
+    env: { ...env, ...secretEnv(spec.secrets, workspace.runDir) },
     bridge: bridgeOf(input.agflow, spec.vendor, env),
     profile: profileOf(config),
     brief: workspace.brief,

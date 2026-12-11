@@ -81,6 +81,7 @@ describe('runDirOf', () => {
       sshRefusal: `${tools}/ssh-refusal`,
       ghConfigDir: `${tools}/gh-config`,
       glabConfigDir: `${tools}/glab-config`,
+      secrets: `${tools}/secrets`,
     });
   });
 });

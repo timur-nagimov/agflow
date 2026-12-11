@@ -1,7 +1,7 @@
 // The hub side of runner links (design 6.3): one RunnerConnection per link, hello and welcome, the acknowledged
 // position and the replay, inbound events, and the commands that follow. The transport is the caller's: Bun's
 // WebSocket handlers or an in-memory test connection hand the gateway a LinkSocket and every message and close.
-import { CLOSE_CODES, type HubMessage, type RunnerMessage, parseRunnerMessage } from '@agflow/core';
+import { CLOSE_CODES, type HubMessage, type RunnerMessage, SPEC_LEVELS_PROTOCOL, parseRunnerMessage } from '@agflow/core';
 import { markFactsStale, renewLeases } from './attempts';
 import { slideSession } from './auth';
 import { markSent, pendingCommands, recordResult, toWireCommand } from './commands';
@@ -390,7 +390,7 @@ export class Gateway implements RunnerLink {
           built.push(
             tx(ctx, () => {
               markSent(ctx, row.id);
-              return toWireCommand(ctx, row);
+              return toWireCommand(ctx, row, connection.protocol);
             }),
           );
         } catch (error) {
@@ -407,10 +407,12 @@ export class Gateway implements RunnerLink {
       if (connection.protocol < 2 && message.command.kind === 'update_settings') {
         const { answers: _answers, ...command } = message.command;
         this.send(connection, { ...message, command });
-      } else if (connection.protocol < 3 && message.command.kind === 'start_attempt') {
-        // Protocol 2 knows no tier: an older runner runs a strong task as a standard one.
-        const { tier: _tier, ...attempt } = message.command.attempt;
-        this.send(connection, { ...message, command: { ...message.command, attempt } });
+      } else if (connection.protocol < SPEC_LEVELS_PROTOCOL && message.command.kind === 'start_attempt') {
+        // Protocol 2 knows no tier: an older runner runs a strong task as a standard one. Protocol 5 knows no effort
+        // or secrets: it runs with the tier's effort, and toWireCommand gave it no secrets.
+        const { tier, effort: _effort, secrets: _secrets, ...attempt } = message.command.attempt;
+        const keep = connection.protocol >= 3 && tier !== undefined ? { tier } : {};
+        this.send(connection, { ...message, command: { ...message.command, attempt: { ...attempt, ...keep } } });
       } else this.send(connection, message);
     }
   }

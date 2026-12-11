@@ -390,6 +390,21 @@ ALTER TABLE project ADD COLUMN deadline_at INTEGER;
 ALTER TABLE submissions ADD COLUMN check_result TEXT;
 `;
 
+/**
+ * Project secrets (secrets.ts), outside the numbered schema versions: created whenever the database opens, so an older
+ * hub opened on it again, after a rollback, leaves the table alone instead of refusing a newer schema. Nothing but
+ * secrets.ts reads it, and only a start or resume to a runner carries its values.
+ */
+export const SECRETS_TABLE = `
+CREATE TABLE IF NOT EXISTS project_secrets (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  file INTEGER NOT NULL,
+  set_at INTEGER NOT NULL,
+  set_by TEXT NOT NULL
+);
+`;
+
 /** M1's lead seat: the lead chat seen within the last 15 minutes. Only the migration to schema version 2 reads it. */
 export const M1_LEAD_STALE_MS = 15 * 60_000;
 
@@ -444,6 +459,7 @@ export function migrate(db: Database, now: number): void {
       });
     })();
   }
+  db.run(SECRETS_TABLE);
 }
 
 export type CounterName = 'task' | 'agent' | 'runner' | 'fence' | 'lead_attempt' | 'submission';

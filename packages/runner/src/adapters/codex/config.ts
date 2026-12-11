@@ -3,6 +3,7 @@
 // Codex as -c flags; no Codex home's config.toml is ever written.
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Effort } from '@agflow/core';
 import type { RunnerTestBlock } from '../../config';
 import type { AgentLaunch } from '../types';
 import type { ParamsOf } from './methods';
@@ -94,6 +95,21 @@ export const CODEX_STANDARD_EFFORT = 'medium';
 /** The reasoning effort of a strong task: above the standard one, and one every reasoning model takes. */
 export const CODEX_STRONG_EFFORT = 'high';
 
+/** Codex's efforts for agflow's scale: its highest, xhigh, stands for max too. */
+export const CODEX_EFFORTS: Readonly<Record<Effort, string>> = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'xhigh',
+};
+
+/** A thread's model_reasoning_effort: the spec's effort, mapped (CODEX_EFFORTS); else high for a strong task, medium otherwise. */
+export function codexEffort(launch: Pick<AgentLaunch, 'effort' | 'tier'>): string {
+  if (launch.effort) return CODEX_EFFORTS[launch.effort];
+  return launch.tier === 'strong' ? CODEX_STRONG_EFFORT : CODEX_STANDARD_EFFORT;
+}
+
 /** What thread/start and thread/resume both receive (design 9.2). */
 export type CodexThreadOverrides = {
   cwd: string;
@@ -112,6 +128,7 @@ export type CodexThreadOverrides = {
     };
     shell_environment_policy: {
       inherit: 'all';
+      ignore_default_excludes: true;
       exclude: string[];
       set: { HOME: string; TMPDIR: string };
     };
@@ -127,8 +144,8 @@ export type CodexThreadOverrides = {
       };
     };
     web_search: 'cached' | 'disabled';
-    /** Always set: high for a strong task, medium otherwise. */
-    model_reasoning_effort: typeof CODEX_STANDARD_EFFORT | typeof CODEX_STRONG_EFFORT;
+    /** Always set: the spec's effort, else high for a strong task, medium otherwise (codexEffort). */
+    model_reasoning_effort: string;
   };
 };
 
@@ -152,7 +169,7 @@ export function codexToolsNote(names: readonly string[]): string {
 export function threadOverrides(
   launch: Pick<
     AgentLaunch,
-    'clone' | 'model' | 'tier' | 'brief' | 'projectConfigVerified' | 'tmpDir' | 'bridge' | 'profile'
+    'clone' | 'model' | 'tier' | 'effort' | 'brief' | 'projectConfigVerified' | 'tmpDir' | 'bridge' | 'profile'
   >,
   bridgeCwd: string,
   caches: readonly string[] = [],
@@ -182,8 +199,10 @@ export function threadOverrides(
       },
       shell_environment_policy: {
         // The base is already allowlisted. Bridge credentials stay out of tool commands, and the agent's git finds
-        // the clone's repository again.
+        // the clone's repository again. Codex's default excludes (*KEY*, *SECRET*, *TOKEN*) are off, so the project's
+        // secrets (a DATS_TOKEN, say) reach commands.
         inherit: 'all',
+        ignore_default_excludes: true,
         exclude: ['AGFLOW_*', 'GIT_DIR'],
         set: { HOME: join(clone, '.agflow', 'run', 'home'), TMPDIR: launch.tmpDir },
       },
@@ -202,7 +221,7 @@ export function threadOverrides(
       },
       // Opt-in search stays cached; it does not enable network access for shell commands.
       web_search: launch.profile.webTools ? 'cached' : 'disabled',
-      model_reasoning_effort: launch.tier === 'strong' ? CODEX_STRONG_EFFORT : CODEX_STANDARD_EFFORT,
+      model_reasoning_effort: codexEffort(launch),
     },
   } satisfies CodexThreadOverrides & ParamsOf<'thread/start'> & Omit<ParamsOf<'thread/resume'>, 'threadId'>;
 }

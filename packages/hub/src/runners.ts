@@ -72,10 +72,10 @@ export interface VendorHold {
   /** Set by two failed starts or an expired login; a vendor report with a later preflightAt clears it. */
   notReadySince: number | null;
   /**
-   * Limit hits that left the account usable (setLimited), by model (core's modelClass). Holds written before it existed
-   * have none.
+   * Limit hits that left the account usable (setLimited), by model (core's modelKey: a model id, or a model class).
+   * Holds written before it existed have none.
    */
-  limitedUntil?: Partial<Record<AgentRole, number>>;
+  limitedUntil?: Partial<Record<string, number>>;
 }
 
 export type VendorHolds = Partial<Record<Vendor, VendorHold>>;
@@ -791,14 +791,15 @@ export function setDegraded(ctx: HubContext, runnerId: string, vendor: Vendor): 
 
 /**
  * A limit hit that left the account usable (design 6.10): a limit of one model, or paid usage the runner refuses. role
- * names the model that met it (core's modelClass: the attempt's role, or lead for a strong task's worker). No new
+ * names the model that met it (core's modelKey: the model its start named, else the attempt's role, or lead for a
+ * strong task's worker). No new
  * attempt on that model on the vendor's account until the reset, or for quotaUnknownMs when it is unknown or past, as
  * the runner's own wait does; core's usableVendors holds it on every runner of the owner logged in to the same account.
  */
 export function setLimited(
   ctx: HubContext,
   runnerId: string,
-  limit: { vendor: Vendor; role: AgentRole; resetsAt: number | null },
+  limit: { vendor: Vendor; role: string; resetsAt: number | null },
 ): void {
   const now = ctx.now();
   const until = limit.resetsAt !== null && limit.resetsAt > now ? limit.resetsAt : now + ctx.config.quotaUnknownMs;

@@ -16,6 +16,8 @@ import {
   freeSlots,
   isDispatchable,
   modelClass,
+  modelKey,
+  modelVendor,
   orderReady,
   orderRunners,
   place,
@@ -23,13 +25,15 @@ import {
   placementWords,
   preferredVendors,
   reportHolds,
+  resolveModel,
   runnerToAvoid,
+  taskPlacementRefusal,
   usableVendors,
   utilization,
   whyNotDispatchable,
   workerSlotsFree,
 } from '../src/scheduling';
-import type { AgentRole, Vendor, VendorQuota } from '../src/types';
+import type { AgentLevels, AgentRole, Vendor, VendorQuota } from '../src/types';
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -916,6 +920,76 @@ test.each(['claude', 'codex'] as const)('placement uses only advertised vendor %
   expect(placeLead(view, { rotatingFrom: null }).placement?.vendor).toBe(vendor);
   expect(place(view, candidate({ vendorHint: other, readySince: NOW }), project).placement).toBeNull();
   expect(place(view, candidate({ requirement: { step: 2, vendor: other } }), project).placement).toBeNull();
+});
+
+describe('a task model and the project levels', () => {
+  const both = () => runner({ vendors: [vendorSlot(), vendorSlot({ vendor: 'codex' })] });
+
+  test("a task's model binds it to that model's vendor, over its hint, the ladder and the project's preference", () => {
+    expect(['claude-opus-5-5', 'claude-haiku-5-5', 'gpt-6.1-sol', 'o9'].map(modelVendor)).toEqual([
+      'claude',
+      'claude',
+      'codex',
+      'codex',
+    ]);
+    const view = snapshot([both()]);
+    const project = { projectPref: { vendor: 'claude' as const, until: NOW + HOUR } };
+    const codexTask = candidate({ model: 'gpt-6.1-sol', vendorHint: 'claude', requirement: { step: 3, vendor: 'claude' } });
+    expect(place(view, codexTask, project).placement?.vendor).toBe('codex');
+    expect(place(view, candidate({ model: 'claude-opus-5-5', vendorHint: 'codex' }), project).placement?.vendor).toBe(
+      'claude',
+    );
+    // With no runner offering its vendor, it waits rather than run elsewhere.
+    const claudeOnly = snapshot([runner()]);
+    const result = place(claudeOnly, candidate({ model: 'gpt-6.1-sol' }), { projectPref: null });
+    expect(result).toEqual({
+      placement: null,
+      refused: [{ runnerId: 'R-1', vendor: 'claude', refusal: 'vendor_constraint' }],
+    });
+    expect(taskPlacementRefusal({ placement: null, model: 'gpt-6.1-sol' }, runner(), 'claude')).toBe('vendor_constraint');
+  });
+
+  test("a task's model is kept off an account its own limit holds, whatever the model class's limit", () => {
+    const limited = snapshot([runner({ vendors: [vendorSlot({ limitedUntil: { 'claude-opus-5-5': NOW + HOUR } })] })]);
+    expect(place(limited, candidate({ model: 'claude-opus-5-5' }), { projectPref: null })).toEqual({
+      placement: null,
+      refused: [{ runnerId: 'R-1', vendor: 'claude', refusal: 'exhausted' }],
+    });
+    expect(place(limited, candidate({ model: 'claude-sonnet-5-5' }), { projectPref: null }).placement?.vendor).toBe(
+      'claude',
+    );
+    const workerLimited = snapshot([runner({ vendors: [vendorSlot({ limitedUntil: { worker: NOW + HOUR } })] })]);
+    expect(place(workerLimited, candidate({ model: 'claude-opus-5-5' }), { projectPref: null }).placement).not.toBeNull();
+  });
+
+  test("the project's models resolve by model class and vendor, and their limits hold placement", () => {
+    const levels: AgentLevels = {
+      models: { worker: { claude: 'claude-sonnet-5-5' }, lead: { codex: 'gpt-6.1-sol' } },
+      effort: { worker: null, lead: 'high' },
+    };
+    const resolve = (role: 'worker' | 'lead', vendor: Vendor, tier?: 'strong', model?: string) =>
+      resolveModel(levels, { role, vendor, tier, model });
+    expect([
+      resolve('worker', 'claude'),
+      resolve('worker', 'codex'),
+      resolve('worker', 'codex', 'strong'),
+      resolve('lead', 'codex'),
+      resolve('lead', 'claude'),
+      resolve('worker', 'claude', 'strong', 'claude-opus-5-5'),
+    ]).toEqual(['claude-sonnet-5-5', null, 'gpt-6.1-sol', 'gpt-6.1-sol', null, 'claude-opus-5-5']);
+    expect(resolveModel(null, { role: 'worker', vendor: 'claude' })).toBeNull();
+    expect(modelKey(levels, { role: 'worker', vendor: 'codex' })).toBe('worker');
+    expect(modelKey(levels, { role: 'worker', vendor: 'claude' })).toBe('claude-sonnet-5-5');
+    const limited = { ...snapshot([runner({ vendors: [vendorSlot({ limitedUntil: { 'claude-sonnet-5-5': NOW + HOUR } })] })]), levels };
+    expect(place(limited, candidate(), { projectPref: null }).placement).toBeNull();
+    // A strong task runs on the lead's model, none for Claude here: the runner's lead model, under the class key.
+    expect(place(limited, candidate({ tier: 'strong' }), { projectPref: null }).placement?.vendor).toBe('claude');
+    expect(place({ ...limited, levels: null }, candidate(), { projectPref: null }).placement?.vendor).toBe('claude');
+    const leadLimited = { ...snapshot([both()]), levels };
+    leadLimited.runners[0]!.vendors[1]!.limitedUntil = { 'gpt-6.1-sol': NOW + HOUR };
+    leadLimited.runners[0]!.vendors[0]!.limitedUntil = { lead: NOW + HOUR };
+    expect(placeLead(leadLimited, { rotatingFrom: null }).placement).toBeNull();
+  });
 });
 
 describe('hard task placement', () => {

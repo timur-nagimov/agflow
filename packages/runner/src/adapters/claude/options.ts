@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { Vendor } from '@agflow/core';
+import type { Effort, Vendor } from '@agflow/core';
 import type {
   CanUseTool,
   HookCallback,
@@ -139,7 +139,16 @@ export function claudeBinary(paths: Pick<RunnerPaths, 'runner'>, version: string
  * The effort of a strong task: above the CLI's usual default. The CLI lowers it, without an error, for a model that
  * does not take it.
  */
-export const CLAUDE_STRONG_EFFORT = 'xhigh';
+export const CLAUDE_STRONG_EFFORT: Effort = 'xhigh';
+
+/**
+ * The effort a session asks for: the spec's, which the pinned CLI takes as it is (low, medium, high, xhigh, max);
+ * else xhigh for a strong task; else none, the CLI's own default.
+ */
+export function claudeEffort(launch: Pick<AgentLaunch, 'effort' | 'tier'>): Effort | null {
+  if (launch.effort) return launch.effort;
+  return launch.tier === 'strong' ? CLAUDE_STRONG_EFFORT : null;
+}
 
 /** acceptEdits, or auto for the auto profile on an account that offers it (7.6, X-29). */
 export function effectivePermissionMode(profile: PermissionProfile, autoOffered: boolean): PermissionMode {
@@ -258,6 +267,7 @@ export function buildQueryOptions(launch: AgentLaunch, deps: ClaudeOptionDeps): 
   const session = launch.resume
     ? { resume: launch.resume.sessionRef }
     : { sessionId: (deps.newSessionId ?? randomUUID)() };
+  const effort = claudeEffort(launch);
   return {
     pathToClaudeCodeExecutable: claudeBinary(deps.paths, launch.cliVersion),
     spawnClaudeCodeProcess: deps.spawnClaudeCodeProcess,
@@ -266,8 +276,8 @@ export function buildQueryOptions(launch: AgentLaunch, deps: ClaudeOptionDeps): 
     env: claudeEnv(launch.env, emptyDir, platform),
     ...session,
     model: launch.model,
-    // A standard task keeps the CLI's own effort.
-    ...(launch.tier === 'strong' ? { effort: CLAUDE_STRONG_EFFORT } : {}),
+    // A standard task with no effort keeps the CLI's own.
+    ...(effort !== null ? { effort } : {}),
     systemPrompt: { type: 'preset', preset: 'claude_code', append: CLAUDE_BASH_NOTE },
     settingSources: ['project'],
     projectConfigRoot: launch.baseCheckout,

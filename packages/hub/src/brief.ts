@@ -5,6 +5,7 @@ import {
   type LeadNote,
   type Message,
   PRIORITY_HELP,
+  SPEC_LEVELS_PROTOCOL,
   type Task,
   type TaskStatus,
   isClosed,
@@ -21,6 +22,8 @@ import { type LeadNoteRow, holdsSeat, leadNoteFromRow } from './hub-state';
 import { parkedTasks } from './main-check';
 import { listStandingRules, unreadFor } from './messages';
 import { getProject } from './project';
+import { findRunnerRow } from './runners';
+import { listSecrets } from './secrets';
 import { REVIEW, type ReviewTarget, reviewTarget, tasksUnderReview } from './review';
 import { dispatchHold, loadLines, waitReasons, workerLoad } from './scheduler';
 import { AUTO_ACCEPT, gapLines } from './submission-store';
@@ -132,13 +135,38 @@ const REVIEW_LINE =
   "Rejections return to the author; follow-ups come to you. People's mandatory vendor/review requirements still apply.";
 const AUTO_MERGE_LINE = '- agflow merges accepted work into main itself; a conflict sends the task back to its author.';
 
-/** The lead's guide, with the line of each of AGFLOW_AUTO_ACCEPT, AGFLOW_REVIEW and AGFLOW_AUTO_MERGE that is on. */
+// The lead guide's line about a task's model and effort (TaskContract.model, effort), kept apart from the guide texts.
+// The lead's brief is near its limit: the create_tasks fields say the rest (what a model id binds, that quota is no
+// concern).
+export const LEAD_LEVELS_LINE = '- Hard or research task: set `model`, `effort`.';
+
+/**
+ * The lead's guide, with the model and effort line, then the line of each of AGFLOW_AUTO_ACCEPT, AGFLOW_REVIEW and
+ * AGFLOW_AUTO_MERGE that is on.
+ */
 function leadGuide(ctx: HubContext, guide: string): string {
-  const lines = [guide];
+  const lines = [guide, LEAD_LEVELS_LINE];
   if (ctx.config.autoAccept) lines.push(AUTO_ACCEPT_LINE);
   if (ctx.config.autoAccept && ctx.config.review) lines.push(REVIEW_LINE);
   if (ctx.config.autoMerge) lines.push(AUTO_MERGE_LINE);
   return lines.join('\n');
+}
+
+/** How many secret names a brief lists at most. */
+const SECRETS_SHOWN = 30;
+
+/**
+ * The runner agent's line about the project's secrets, when it has some and the agent's runner puts them in its
+ * environment (protocol 6); null otherwise, as for an older runner's agents. It names them, never a value.
+ */
+function secretsLine(ctx: HubContext, agent: Agent): string | null {
+  const runner = agent.runnerId === null ? null : findRunnerRow(ctx, agent.runnerId);
+  if (!runner || runner.protocol < SPEC_LEVELS_PROTOCOL) return null;
+  const secrets = listSecrets(ctx);
+  if (secrets.length === 0) return null;
+  const names = secrets.slice(0, SECRETS_SHOWN).map((secret) => (secret.file ? `${secret.name} (a file path)` : secret.name));
+  const more = secrets.length > SECRETS_SHOWN ? ` and ${secrets.length - SECRETS_SHOWN} more` : '';
+  return `Secrets in your environment: ${names.join(', ')}${more}. Never print, log, commit or message their values.`;
 }
 
 const PAUSED = 'THE PROJECT IS PAUSED. Do not start new work. Finish or hand off what you hold.';
@@ -232,6 +260,8 @@ function runnerBrief(ctx: HubContext, agent: Agent): string {
   const before = [`# agflow brief for ${agent.id}`, intro];
   if (project.paused) before.push(PAUSED);
   before.push(lead ? leadGuide(ctx, RUNNER_LEAD_GUIDE) : review ? RUNNER_REVIEW_GUIDE : RUNNER_WORKER_GUIDE);
+  const secrets = secretsLine(ctx, agent);
+  if (secrets) before.push(secrets);
   if (!lead) before.push(runnerTask(ctx, attempt, review));
   const successor = attempt !== null && isSuccessor(ctx, attempt);
   const handoff = lead ? leadHandoffSection(ctx) : successor ? handoffSection(ctx, attempt) : null;
