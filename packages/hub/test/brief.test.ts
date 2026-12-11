@@ -439,7 +439,7 @@ describe('runner brief', () => {
     setSecret(ctx, { name: 'DATS_TOKEN', value: 'value-of-the-token', file: false }, 'user:alice');
     setSecret(ctx, { name: 'KUBECONFIG', value: 'apiVersion: v1', file: true }, 'user:alice');
     const held = addRunnerAttempt(ctx);
-    // addRunner's runner speaks protocol 1, as a v0.3.0 runner speaks 5: neither puts secrets in the environment.
+    // addRunner's runner speaks protocol 1, as a v0.3.0 runner speaks 4: neither puts secrets in the environment.
     expect(buildBrief(ctx, held.agent)).not.toContain('Secrets in your environment');
     ctx.db.query('UPDATE runners SET protocol = 6 WHERE id = $id').run({ id: held.runner.id });
     const brief = buildBrief(ctx, held.agent);
