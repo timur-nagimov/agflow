@@ -320,6 +320,15 @@ textarea:focus-visible,
 select:focus-visible { outline-offset: 0; border-color: var(--accent); }
 
 label { display: grid; align-content: start; gap: 5px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.timeline-strip { flex-basis: 100%; color: var(--ink-2); text-decoration: none; padding-top: 6px; }
+.timeline-readout { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; }
+.timeline-track { display: block; position: relative; height: 4px; background: var(--rule); margin: 8px 0 2px; }
+.timeline-elapsed { display: block; height: 100%; background: var(--ink-3); }
+.timeline-tick { position: absolute; top: -3px; width: 2px; height: 10px; background: var(--ink); }
+.timeline-editor { display: grid; gap: 14px; }
+.timeline-editor fieldset { border: 1px solid var(--rule); border-radius: 6px; padding: 14px; display: grid; gap: 12px; }
+.stage-note { white-space: pre-wrap; margin: 4px 0 10px; color: var(--ink-2); }
+.schedule-list { padding-left: 20px; }
 .field-note { color: var(--ink-3); font-weight: 400; }
 label.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
 label.check input { width: auto; accent-color: var(--accent); }

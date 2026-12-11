@@ -1,6 +1,8 @@
 import type { AccountLoad, HubLoad } from '@agflow/core';
+import { api } from '../api';
 import { Empty, ErrorBox, Fact, Loading, PageHead, Section } from '../components';
 import { useHub } from '../hub';
+import { useData } from '../hooks';
 import {
   accountName,
   accountStateText,
@@ -16,6 +18,7 @@ import {
   workersText,
 } from '../load';
 import { clockTime } from '../runners';
+import { scheduleTime } from '../timeline';
 
 /** How busy each account and the project are, and where work waits: the numbers a run is steered by. */
 export function LoadView() {
@@ -51,6 +54,7 @@ export function LoadView() {
         )}
       </Section>
       <ProjectSection load={load.data} />
+      <Schedule />
     </div>
   );
 }
@@ -97,6 +101,26 @@ function ProjectSection({ load }: { load: HubLoad }) {
         Idle slot minutes count their free slots after each scheduler tick, since the hub started. Accepted, not merged
         includes the tasks agflow is merging.
       </p>
+    </Section>
+  );
+}
+
+function Schedule() {
+  const timeline = useData(() => api.timeline(), [], { relevant: (event) => event.type.startsWith('project.') });
+  if (!timeline.data) return timeline.error ? <ErrorBox error={timeline.error} onRetry={timeline.reload} /> : <Loading />;
+  const { startsAt, stages, deadlineAt } = timeline.data;
+  return (
+    <Section title="Timeline">
+      <dl className="facts">
+        <Fact label="Start">{startsAt === null ? 'not set' : scheduleTime(startsAt)}</Fact>
+        {stages.map((stage, index) => (
+          <Fact key={index} label={stage.name}>
+            {scheduleTime(stage.at)}
+            {stage.note ? <p className="stage-note">{stage.note}</p> : null}
+          </Fact>
+        ))}
+        <Fact label="Deadline">{deadlineAt === null ? 'none set' : scheduleTime(deadlineAt)}</Fact>
+      </dl>
     </Section>
   );
 }

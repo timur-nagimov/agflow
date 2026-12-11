@@ -595,6 +595,8 @@ const M2_SENTENCES: Record<HubEventType, Sentence> = {
     `The hub was down for ${duration(typeof d.gapMs === 'number' ? d.gapMs : 0)}; it recovers before it starts new work`,
   'system.recovery_ended': () => 'The hub finished recovering',
   'system.restored': (d) => `The hub was restored from a backup (epoch ${String(d.epoch)})`,
+  'project.timeline_set': (_d, by) => `${by} updated the project timeline`,
+  'project.stage_started': (d) => `Stage started: ${text(d.name)}`,
   'project.deadline_reached': () => 'The deadline passed, so agflow paused the project',
 };
 
@@ -720,6 +722,7 @@ export function eventTone(type: string, data: Record<string, unknown> = {}): Ton
     case 'task.handoff_written':
     case 'task.claim_transferred':
     case 'task.returned':
+    case 'project.stage_started':
     case 'runner.online':
     case 'attempt.started':
     case 'attempt.running':

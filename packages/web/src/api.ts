@@ -21,6 +21,8 @@ import type {
   SearchResult,
   Task,
   TaskDetail,
+  Timeline,
+  TimelineInput,
 } from '@agflow/core';
 import { TASK_ACTIONS, type TaskAction } from './format';
 
@@ -141,6 +143,8 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     signOut: () => request<{ ok: true }>('POST', '/auth/logout'),
 
     status: () => request<HubStatus>('GET', '/api/status'),
+    timeline: () => request<Timeline>('GET', '/api/project/timeline'),
+    saveTimeline: (input: TimelineInput) => request<Timeline>('PUT', '/api/project/timeline', input),
     setPaused: (paused: boolean) => request<Project>('POST', '/api/project/pause', { paused }),
     setRunnerLeads: (runnerLeads: boolean) => request<Project>('PATCH', '/api/project', { runnerLeads }),
 

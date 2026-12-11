@@ -19,6 +19,7 @@ import { leadSeatSummary, who } from '../format';
 import { useAction, useData } from '../hooks';
 import { useHub } from '../hub';
 import { routeHref } from '../route';
+import { TimelineEditor } from './TimelineEditor';
 
 export function GoalView() {
   const { status, peopleSeen, markPeopleSeen } = useHub();
@@ -74,6 +75,7 @@ export function GoalView() {
           Describe what the project should achieve. The lead turns the goal into tasks and re-plans whenever it changes.
         </Empty>
       )}
+      <TimelineEditor />
       {status.data ? <Lead seat={status.data.leadSeat} paused={status.data.project.paused} onChange={status.reload} /> : null}
       {forPeople.length > 0 ? (
         <Section title="Messages for people">
