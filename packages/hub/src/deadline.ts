@@ -6,10 +6,9 @@ import { type HubContext, tx } from './context';
 import { mainStanding } from './main-check';
 import { insertMessage } from './messages';
 import { getProject, setPaused } from './project';
+import { at } from './time';
 
 const short = (sha: string): string => sha.slice(0, 7);
-
-const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 /** What the newest check of main gave, as the deadline's message says it. */
 const CHECKED = { passed: 'its check passed', failed: 'its check failed', none: 'no check ran on it' } as const;

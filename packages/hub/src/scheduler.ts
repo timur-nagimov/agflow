@@ -58,6 +58,8 @@ import { type StallDecisions, judgeStalls } from './supervisor';
 import { expireHandbacks } from './takeover';
 import { getTask, isPathHolder, listTasks, unmetDependencies } from './task-store';
 import { sweepLeases } from './tasks';
+import { span } from './time';
+import { startStages, timelineLines } from './timeline';
 
 /**
  * Runner workers that take one of the project's worker slots (design 6.6, step 4), as they take one of their runner's
@@ -463,6 +465,7 @@ export function runTick(ctx: HubContext): TickResult {
   if (inRecovery(ctx)) return held(ctx, { clock, recovering: true, reconciled: null, lead: null, started: [] });
   const reconciled = reconcile(ctx);
   duty('the deadline', () => reachDeadline(ctx), false);
+  duty('the stages', () => startStages(ctx), 0);
   duty('the merge queue', () => queueMerges(ctx), null);
   duty("main's check", () => queueMainCheck(ctx), null);
   duty("main's fix task", () => retryFixTask(ctx), null);
@@ -655,14 +658,6 @@ export function workerLoad(ctx: HubContext): WorkerLoad {
   };
 }
 
-const at = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-
-/** A span of time for the lead: minutes, then hours and minutes. */
-function span(ms: number): string {
-  const minutes = Math.round(Math.abs(ms) / 60_000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
 /**
  * An account's quota line for the lead, read as placement reads it (core's reportHolds and utilization), as the web's
  * runner card does: once its reset has passed, the reading is stale, and its limiting window reads unknown until a
@@ -708,12 +703,7 @@ export function loadLines(ctx: HubContext, load: WorkerLoad): string[] {
   const accounts = listAccounts(ctx);
   if (accounts.length === 0) lines.push('Quota: no account has reported yet.');
   else lines.push('Quota:', ...accounts.map((account) => quotaLine(account, now)));
-  const { deadlineAt } = getProject(ctx);
-  if (deadlineAt === null) lines.push('Deadline: no deadline.');
-  else {
-    const left = deadlineAt - now;
-    lines.push(`Deadline: ${at(deadlineAt)}, ${left >= 0 ? `${span(left)} left` : `passed ${span(left)} ago`}.`);
-  }
+  lines.push(...timelineLines(ctx, now));
   return lines;
 }
 

@@ -5,6 +5,7 @@ import {
   type HubStatus,
   PauseInputSchema,
   ProjectPatchInputSchema,
+  TimelineInputSchema,
   UpdateGoalInputSchema,
   diffGoal,
 } from '@agflow/core';
@@ -25,6 +26,7 @@ import { setRunnerLeads } from '../lead';
 import { listMessages } from '../messages';
 import { getProject, setDeadline, setPaused } from '../project';
 import { listTasks } from '../task-store';
+import { getTimeline, setTimeline } from '../timeline';
 import type { App } from './app';
 import { actor, human, leadBody, principal, readBody, readQuery } from './util';
 
@@ -51,6 +53,17 @@ export function mountProjectRoutes(app: App, ctx: HubContext): void {
     const p = human(c);
     const { deadline } = await readBody(c, DeadlineInputSchema);
     return c.json(setDeadline(ctx, deadline === null ? null : Date.parse(deadline), actor(p)));
+  });
+
+  app.get('/api/project/timeline', (c) => {
+    human(c);
+    return c.json(getTimeline(ctx));
+  });
+
+  app.put('/api/project/timeline', async (c) => {
+    const p = human(c);
+    const input = await readBody(c, TimelineInputSchema);
+    return c.json(setTimeline(ctx, input, actor(p)));
   });
 
   app.get('/api/status', (c) => {
