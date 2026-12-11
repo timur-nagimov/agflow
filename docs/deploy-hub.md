@@ -190,12 +190,14 @@ M2 leaves merging to people: the lead accepts a task and a person merges its bra
 `AGFLOW_AUTO_MERGE=1` agflow merges accepted work itself ([Unattended operation](#unattended-operation)), and no
 script needs to. To run a project unattended without it, an operator script can do the bookkeeping. Set `AGFLOW_OPERATOR_TOKEN` (at least 32 characters,
 for example `openssl rand -hex 32`) and `AGFLOW_OPERATOR_USER` (an allowed login the script acts as) in
-`/etc/agflow/hub.env` and restart. Seven routes then accept the header `X-Agflow-Operator: <token>`:
+`/etc/agflow/hub.env` and restart. These routes then accept the header `X-Agflow-Operator: <token>`:
 
 | Route | Does |
 |---|---|
 | `PUT /api/operator/goal` `{ "text": string, "baseVersion": number }` | sets the project goal (the usual version check applies) |
 | `PUT /api/operator/deadline` `{ "deadline": string \| null }` | sets when the project must be done, as an ISO 8601 date and time with `Z` or an offset (`2026-11-16T18:00:00+03:00`); `null` takes it away |
+| `GET /api/operator/timeline` | answers the start, stages and deadline as epoch-ms times, with stages in time order |
+| `PUT /api/operator/timeline` `{ "startsAt": ISO \| null, "deadline": ISO \| null, "stages": [{ "at": ISO, "name": string, "note"?: string \| null }] }` | sets the schedule together; each ISO time needs a zone; answers the same timeline as GET |
 | `POST /api/operator/tasks/:id/merged` `{ "sha"?: string }` | marks an accepted task merged |
 | `POST /api/operator/tasks/:id/unblock` `{ "note"?: string }` | unblocks a task |
 | `POST /api/operator/messages` (same body as `POST /api/messages`) | sends a message as the operator's person |
@@ -378,9 +380,36 @@ Two more settings are on by default:
   into a fix task, then accept the check. `0` turns it off. Risk: it runs on the stronger model, the lead's, so it
   draws on the lead's quota once every N tasks, and more in the last hour.
 
+### Enter a hackathon schedule
+
+For DatsEscape, training rounds start on 11 December 2026 at 19:00 MSK, final rounds on 12 December at 17:00 MSK,
+and the deadline is 12 December at 20:00 MSK. Enter the offset explicitly (`+03:00` for MSK):
+
+```bash
+agflow start --spec rules.md --repo acme/datsescape --stack python \
+  --starts '2026-12-11T19:00:00+03:00' \
+  --stage '2026-12-11T19:00:00+03:00 Training rounds' \
+  --stage '2026-12-12T17:00:00+03:00 Final rounds: switch the bot to the final server' \
+  --deadline '2026-12-12T20:00:00+03:00'
+```
+
+Or open **Goal → Timeline → Edit timeline** in the web UI. Enter the start and deadline, add the Training rounds
+and Final rounds stages, put `switch the bot to the final server` in the final stage's note, and save. Web inputs
+use the browser's local zone; in Moscow enter the times above. Elsewhere enter their local equivalents. The editor
+sends ISO times with offsets through `PUT /api/project/timeline`; `GET /api/project/timeline` reads the schedule.
+The operator equivalents are `PUT /api/operator/timeline` and `GET /api/operator/timeline` in the table above.
+There are at most 12 stages, with one-line names of 1–60 characters and notes of up to 1,000 characters.
+
+Every page's header shows the stage, the time to the next stage and deadline, and a progress bar; without a deadline
+it is hidden. Load shows every stage and note. The lead's situation report and idle nudge include the stages and
+remaining time. At each stage the hub tells people and the lead its name, time and note once, even across restarts.
+It does not announce stages already past when entered. Changing a stage's time or name makes a new stage; a note-only
+edit does not repeat it. Reset clears the stages and defaults the start to the reset's time. `--starts` and `--stage`
+also accept `+Nh` / `+Nm` from now, just as `--deadline` does.
+
 ### At the deadline
 
-When the project's deadline passes (`agflow start --deadline`, or the operator's deadline route), the hub presses
+When the project's deadline passes (`agflow start --deadline`, the Goal page or an operator route), the hub presses
 Pause, once for that deadline, and records `project.deadline_reached`. It is the usual pause: no worker or lead
 starts, the idle nudge stops, and the agents already running finish or hand off what they hold. On top of it, while
 the project stays paused past its deadline, no merge goes into `main`: accepted work waits in `merging`, a merge
@@ -389,8 +418,8 @@ deadline passed and merges are held; `main` as agflow last merged it, with what 
 run yet); and the last `main` whose check passed, the one to show if the newest fails. **Resume** in the web UI goes
 on: workers start again and accepted work merges. A deadline moved later lifts the merge hold at once, and pauses
 the project again when it passes; with no deadline nothing changes. Risk: a mistyped deadline (`+36m` for `+36h`)
-pauses an unattended run at that time; `agflow start` prints the deadline it set, and the Load page shows the time
-left.
+pauses an unattended run at that time; `agflow start` prints the deadline it set, and the header and Load
+page show the time left.
 
 ### Hackathon settings
 
