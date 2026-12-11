@@ -411,6 +411,24 @@ describe('runCodexPreflight', () => {
     }
   });
 
+  test("the managed provider list is checked against openai, or test mode's named provider", async () => {
+    const openaiOnly: ScriptedAnswers = {
+      'configRequirements/read': {
+        result: {
+          ...recorded['configRequirements/read'],
+          requirements: { ...recorded['configRequirements/read'].requirements!, allowedModelProviders: ['openai'] },
+        },
+      },
+    };
+    expect((await probe(setup(openaiOnly))).facts).toMatchObject({ ready: true, problem: null });
+    const fixture = setup(openaiOnly);
+    Object.assign(fixture.options, { codexConfig: { model_provider: 'scripted' }, skipAuthChecks: true });
+    expect((await probe(fixture)).facts).toMatchObject({
+      ready: false,
+      problem: 'managed policy does not allow the scripted model provider',
+    });
+  });
+
   test('an owner version that fails to read is null and fails nothing', async () => {
     const fixture = setup();
     fixture.options.capturedPath = `${ownerInstall(fixture.dir).path}:/usr/bin:/bin`;

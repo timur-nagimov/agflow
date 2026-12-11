@@ -64,7 +64,8 @@ const allowedApprovalPolicies = z
  * The fields of the requirements the classification reads. The generated type names all but one of them, so a re-pin
  * that renames any of those stops compiling here; allowedApprovalsReviewers is on the wire (0.159.2 and 0.177.1 both
  * send it), though its generated type omits it. autoReview is read only for whether it is set. allowLocal, which
- * 0.177.1 added, is false only when the policy allows no local sessions, such as the runner's.
+ * 0.177.1 added, is false only when the policy allows no local sessions, such as the runner's. allowedModelProviders
+ * (0.177.1) and modelProvider restrict and pin the model provider.
  */
 const READ_FIELDS = {
   allowedApprovalsReviewers: allowedValues,
@@ -72,6 +73,8 @@ const READ_FIELDS = {
   allowedSandboxModes: allowedValues,
   autoReview: z.unknown().optional(),
   allowLocal: z.boolean().nullish(),
+  allowedModelProviders: allowedValues,
+  modelProvider: z.string().nullish(),
 } satisfies Partial<Record<keyof ConfigRequirements | 'allowedApprovalsReviewers', unknown>>;
 
 /**
@@ -137,6 +140,26 @@ function reservesApprovals(raw: unknown, answer: RequirementsAnswer): boolean {
   return reviewers !== null || (policies !== null && !policies.includes('on-request'));
 }
 
+/** Codex's own provider, which a ChatGPT login uses. */
+const OPENAI_PROVIDER = 'openai';
+
+/**
+ * Whether the requirements let the runner's threads use its model provider, as Codex 0.177.1 decides when it loads a
+ * thread's configuration. A pinned modelProvider is selected over the runner's. An allowedModelProviders list refuses
+ * every provider it leaves out (an empty list allows none), and is where Codex takes its default from when the runner
+ * names no provider: the first entry.
+ */
+function modelProviderProblem(requirements: RequirementsAnswer['requirements'], named: string | null): string | null {
+  if (requirements === null) return null;
+  const provider = named ?? OPENAI_PROVIDER;
+  const { modelProvider: pinned, allowedModelProviders: allowed } = requirements;
+  if (allowed != null && !allowed.includes(provider)) {
+    return `managed policy does not allow the ${provider} model provider`;
+  }
+  const selected = pinned ?? named ?? allowed?.[0] ?? OPENAI_PROVIDER;
+  return selected === provider ? null : `managed policy selects the ${selected} model provider, not ${provider}`;
+}
+
 /**
  * managedPolicy says only that the device has managed configuration; whether that configuration regulates who answers
  * approvals is the separate fact approvalsReservedToOwner (design 6.10). Requirements the runner could not read leave
@@ -149,6 +172,8 @@ export function classifyCodexPolicy(input: {
   requirements: unknown;
   /** The config/read answer, or null for a call that failed. */
   config: ConfigReadResponse | null;
+  /** The model provider the runner names, test mode's; null, or left out, when it names none and Codex uses openai. */
+  modelProvider?: string | null;
 }): { managedPolicy: boolean; approvalsReservedToOwner: boolean; problem: string | null } {
   const parsed = RequirementsAnswerSchema.safeParse(input.requirements);
   const answer = parsed.success ? parsed.data : null;
@@ -164,11 +189,14 @@ export function classifyCodexPolicy(input: {
   // A managed layer outranks the thread's web_search override, and no later check sees web search.
   const webSearch = input.config?.config.web_search ?? null;
   const webSearchOrigin = input.config?.origins.web_search?.name.type;
+  const providerProblem = modelProviderProblem(requirements, input.modelProvider ?? null);
   let problem: string | null = null;
   if (input.requirements !== null && answer === null) {
     problem = 'cannot read the managed policy';
   } else if (requirements?.allowLocal === false) {
     problem = 'managed policy does not allow local Codex sessions';
+  } else if (providerProblem !== null) {
+    problem = providerProblem;
   } else if (
     requirements?.allowedSandboxModes != null &&
     !requirements.allowedSandboxModes.includes('workspace-write')

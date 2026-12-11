@@ -133,7 +133,12 @@ export async function runCodexPreflight(options: CodexPreflightOptions): Promise
       const mcp = await app.rpc.request('mcpServerStatus/list', {}).catch(() => null);
       const skills = await app.rpc.request('skills/list', { cwds: [userHome] }).catch(() => null);
       const rateLimits = await app.rpc.request('account/rateLimits/read', undefined).catch(() => null);
-      const policy = classifyCodexPolicy({ requirements, config: configuration });
+      const named = options.codexConfig?.model_provider;
+      const policy = classifyCodexPolicy({
+        requirements,
+        config: configuration,
+        modelProvider: typeof named === 'string' ? named : null,
+      });
       const identity = skipAuthChecks
         ? { accountId: TEST_ACCOUNT_ID, plan: 'test mode', problem: null }
         : codexAccountIdentity(account?.account ?? null);

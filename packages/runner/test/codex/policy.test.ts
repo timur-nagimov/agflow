@@ -372,6 +372,45 @@ describe('classifyCodexPolicy', () => {
     expect(classifyCodexPolicy({ requirements: withFields({ allowLocal: 'no' }), config })).toEqual(unreadable);
   });
 
+  test('a policy that refuses or replaces the model provider the runner uses is a problem', () => {
+    expect(requirements.requirements).toMatchObject({ allowedModelProviders: null, modelProvider: null });
+    const classify = (fields: Record<string, unknown>, modelProvider?: string | null) =>
+      classifyCodexPolicy({ requirements: withFields(fields), config, modelProvider }).problem;
+    // Allowed: no restriction, a list with openai first, or a pin on it. Left out, the fields restrict nothing.
+    expect(classifyCodexPolicy({ requirements: without('allowedModelProviders'), config })).toEqual(open);
+    expect(classifyCodexPolicy({ requirements: without('modelProvider'), config })).toEqual(open);
+    expect(classify({ allowedModelProviders: ['openai'] })).toBeNull();
+    expect(classify({ allowedModelProviders: ['openai', 'azure'] })).toBeNull();
+    expect(classify({ allowedModelProviders: ['azure', 'openai'], modelProvider: 'openai' })).toBeNull();
+    expect(classify({ modelProvider: 'openai' })).toBeNull();
+    // An empty list allows no inference at all; a list without openai refuses it.
+    expect(classify({ allowedModelProviders: [] })).toBe('managed policy does not allow the openai model provider');
+    expect(classify({ allowedModelProviders: ['azure'] })).toBe('managed policy does not allow the openai model provider');
+    // Codex selects a pin over the runner's provider, and a list's first entry when the runner names none.
+    expect(classify({ modelProvider: 'azure' })).toBe('managed policy selects the azure model provider, not openai');
+    expect(classify({ allowedModelProviders: ['azure', 'openai'] })).toBe(
+      'managed policy selects the azure model provider, not openai',
+    );
+    // Test mode names its scripted provider, which must be allowed and not replaced; a name overrides the default.
+    expect(classify({ allowedModelProviders: ['openai'] }, 'agflow_test')).toBe(
+      'managed policy does not allow the agflow_test model provider',
+    );
+    expect(classify({ allowedModelProviders: ['openai', 'agflow_test'] }, 'agflow_test')).toBeNull();
+    expect(classify({ modelProvider: 'openai' }, 'agflow_test')).toBe(
+      'managed policy selects the openai model provider, not agflow_test',
+    );
+    expect(classify({}, 'agflow_test')).toBeNull();
+    // No local sessions is the problem reported first.
+    expect(classify({ allowLocal: false, allowedModelProviders: [] })).toBe(
+      'managed policy does not allow local Codex sessions',
+    );
+    // Fields of a shape the runner does not expect make a policy it cannot read.
+    expect(classifyCodexPolicy({ requirements: withFields({ allowedModelProviders: 'openai' }), config })).toEqual(
+      unreadable,
+    );
+    expect(classifyCodexPolicy({ requirements: withFields({ modelProvider: ['openai'] }), config })).toEqual(unreadable);
+  });
+
   test('a field that does not speak of approvals passes through, and reserves nothing', () => {
     expect(classifyCodexPolicy({ requirements: withFields({ allowNewThing: true, newThing: { mode: 'strict' } }), config })).toEqual(open);
     expect(classifyCodexPolicy({ requirements: { ...requirements, source: 'mdm' }, config })).toEqual(open);
