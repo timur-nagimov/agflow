@@ -150,6 +150,8 @@ describe('the runner tool sets', () => {
     expect(runnerWorkerTools.find((tool) => tool.name === 'release_task')).not.toBe(workerTools.find((tool) => tool.name === 'release_task'));
     expect(runnerLeadTools.map((tool) => tool.name)).toEqual([
       ...SHARED,
+      'list_rules',
+      'retire_rules',
       'get_status',
       'create_tasks',
       'update_task',

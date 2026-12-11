@@ -238,6 +238,13 @@ export class HubClient {
     return this.request<{ message: Message }>('POST', '/api/messages', body);
   }
 
+  rules() {
+    return this.request<{ rules: Message[] }>('GET', '/api/rules');
+  }
+  retireRules(ids: number[], reason: string) {
+    return this.request<{ ok: true }>('POST', '/api/rules/retire', { ids, reason });
+  }
+
   // Working on a task
   claim(id: string, branch?: string) {
     return this.request<{ task: Task }>('POST', `/api/tasks/${q(id)}/claim`, { branch });

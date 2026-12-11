@@ -149,10 +149,10 @@ describe('lead tools', () => {
     for (const part of ['Lead:', 'no longer needs']) expect(revoke?.description, part).toContain(part);
   });
 
-  test('all 30 tools are registered with unique names', () => {
+  test('all 32 tools are registered with unique names', () => {
     const names = allTools.map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(30);
+    expect(names).toHaveLength(32);
     expect(names).toContain('fetch_submission');
     // The live bridge serves the lead's grant tools, and none of a runner agent's own.
     expect(names).toContain('grant_internet');
