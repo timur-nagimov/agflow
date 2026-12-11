@@ -9,6 +9,7 @@ import {
   type MessageView,
   type NewTaskInput,
   type Task,
+  type Effort,
   type TaskKind,
   type TaskNote,
   type TaskStatus,
@@ -917,6 +918,9 @@ export interface TaskDraft {
   priority: number;
   ownedPaths: string;
   dependsOn: string;
+  /** Empty: the project's default. */
+  model: string;
+  effort: Effort | null;
 }
 
 export const EMPTY_DRAFT: TaskDraft = {
@@ -928,6 +932,8 @@ export const EMPTY_DRAFT: TaskDraft = {
   priority: 5,
   ownedPaths: '',
   dependsOn: '',
+  model: '',
+  effort: null,
 };
 
 /** Non-empty lines, without list bullets. */
@@ -955,5 +961,7 @@ export function draftToTask(draft: TaskDraft): NewTaskInput {
       .split(/[\s,]+/)
       .map((id) => id.trim().toUpperCase())
       .filter(Boolean),
+    ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
+    ...(draft.effort ? { effort: draft.effort } : {}),
   };
 }

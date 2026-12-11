@@ -94,6 +94,16 @@ If activation or server readiness fails, the script restores the previous symlin
 
 After deployment open the UI, sign in as each allowed user, check live Timeline updates, and connect one Mac runner. Check the Caddy certificate and runner reconnect after a hub restart. These are deployment acceptance checks, separate from the local regression suite.
 
+### Secrets, models and effort (runner protocol 6)
+
+The project secrets, and a model and effort per task and per project ([README](../README.md#secrets-models-and-effort)),
+need runner protocol 6. Deploy the hub first, then update the runners: the hub sends the effort and the secrets only
+to runners of protocol 6, so v0.3.0 runners (protocol 4) keep working, with the model but without the effort or any
+secret, and their agents' briefs name no secrets. The database needs no schema change: the hub creates the
+`project_secrets` table when it opens the database, and an older hub opened on it again leaves the table alone. The
+agent levels are `project.agent_levels_set` events. The values sit in the hub's database, so its backups and archives
+hold them: keep the backup folder as private as the database.
+
 ### Upgrading to v0.3.0
 
 v0.3.0 changes neither the database (schema version 4, as since v0.1.0) nor the runner protocol of v0.2.0. Deploy it
@@ -201,6 +211,10 @@ for example `openssl rand -hex 32`) and `AGFLOW_OPERATOR_USER` (an allowed login
 | `POST /api/operator/messages` (same body as `POST /api/messages`) | sends a message as the operator's person |
 | `GET /api/operator/project` | answers the project, its number of tasks, and the hub's main branch (`AGFLOW_MAIN_BRANCH`), where `agflow start` puts the seed |
 | `POST /api/operator/project/reset` `{ "name", "repo", "deadline": ISO 8601 or null, "goal", "rules": string[] }` | replaces the project with a new one ([Start a new project](#start-a-new-project)) |
+| `GET /api/operator/secrets` | answers the project's secrets: names, whether each is a file, when and by whom set; never a value |
+| `PUT /api/operator/secrets/:name` `{ "value": string, "file"?: boolean }` | sets a secret (`agflow secret set`); runner agents get it from their next start or resume |
+| `DELETE /api/operator/secrets/:name` | removes a secret |
+| `PUT /api/operator/agent-levels` `{ "models": { "worker": {...}, "lead": {...} }, "effort": { "worker", "lead" } }` | sets the project's models per role and vendor (`claude`, `codex`) and efforts per role (`low` to `max`, or `null`) |
 
 Call them on the server (`curl http://127.0.0.1:8787/...`), so the token never leaves it; `agflow start` is the one
 caller meant for a laptop. Without the token the routes do not exist. A person's CLI token, which runners hold, still
@@ -226,7 +240,8 @@ The reset, in one go:
    retention never prunes;
 2. empties the old project: tasks, attempts, submissions, messages, events, goal versions and notes, lead and task
    notes, approvals, deliveries, the runner commands about its work, internet grants and the record of agent fetches,
-   runner agents and their tokens, attempt logs, rejected runner events and the lead seat;
+   runner agents and their tokens, attempt logs, rejected runner events, the lead seat, the project's secrets and,
+   with the events, its agent models and efforts;
 3. keeps sessions, CLI sign-ins, people's live agents, runners and vendor accounts with their quota limits, but
    clears every owner-away mark (left by an approval that expired) and the runners' counts of failed starts;
 4. sets the name, repository and deadline, unpauses, clears the worker target and the vendor preference, and raises

@@ -17,6 +17,7 @@ import {
 import { useAction } from '../hooks';
 import { useHub } from '../hub';
 import { routeHref } from '../route';
+import { TaskLevelFields } from './AgentSettings';
 
 export function BoardView() {
   const { tasks } = useHub();
@@ -177,6 +178,12 @@ function NewTaskForm({ onCreated }: { onCreated: (task: Task) => void }) {
           />
         </Field>
       </div>
+      <TaskLevelFields
+        model={draft.model}
+        effort={draft.effort}
+        onModel={(model) => update('model', model)}
+        onEffort={(effort) => update('effort', effort)}
+      />
       <div className="row">
         <button className="primary" disabled={!draftReady(draft) || action.busy}>
           Create task

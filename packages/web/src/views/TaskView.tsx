@@ -103,6 +103,8 @@ export function TaskView({ id }: { id: string }) {
           <Fact label="Agent">{task.assignee ?? '—'}</Fact>
           <Fact label="Priority">P{task.priority}</Fact>
           <Fact label="Kind">{task.kind}</Fact>
+          {task.model ? <Fact label="Model">{task.model}</Fact> : null}
+          {task.effort ? <Fact label="Effort">{task.effort}</Fact> : null}
           <Fact label="Branch">{task.branch ? <RepoRef repo={repo} kind="branch" refName={task.branch} /> : '—'}</Fact>
           <Fact label="Goal">
             v{task.goalVersion}
