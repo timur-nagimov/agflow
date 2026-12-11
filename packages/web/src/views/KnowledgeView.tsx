@@ -2,7 +2,6 @@ import type { HubEvent } from '@agflow/core';
 import { type FormEvent, useState } from 'react';
 import { api } from '../api';
 import {
-  ConfirmButton,
   Empty,
   ErrorBox,
   Linked,
@@ -15,7 +14,8 @@ import {
   When,
 } from '../components';
 import { targetLabel, who } from '../format';
-import { useData } from '../hooks';
+import { selectedRuleIds } from '../lists';
+import { useAction, useData } from '../hooks';
 
 const rulesChanged = (event: HubEvent) =>
   event.type === 'rule.removed' || (event.type === 'message.sent' && event.data.standingRule === true);
@@ -31,35 +31,88 @@ export function KnowledgeView() {
 }
 
 function Rules() {
-  const rules = useData(() => api.rules(), [], { relevant: rulesChanged });
+  const rules = useData(() => api.ruleSummary(), [], { relevant: rulesChanged, refreshMs: 30_000 });
+  const [selected, setSelected] = useState<number[]>([]);
+  const [reason, setReason] = useState('');
+  const action = useAction();
+  const active = rules.data?.rules.filter((rule) => rule.ruleActive) ?? [];
+  const retired = rules.data?.rules.filter((rule) => !rule.ruleActive).reverse() ?? [];
+  const ids = selectedRuleIds(active, selected);
+  const retire = async (event: FormEvent) => {
+    event.preventDefault();
+    const result = await action.run(() => api.retireRules(ids, reason.trim()));
+    if (result.ok) {
+      setSelected([]);
+      setReason('');
+      rules.reload();
+    }
+  };
+  const renderRules = (items: typeof active, selectable: boolean) => (
+    <ol className="rules">
+      {items.map((rule) => (
+        <li key={rule.id} className="rule">
+          {selectable ? (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={ids.includes(rule.id)}
+                disabled={action.busy || (!ids.includes(rule.id) && ids.length >= 200)}
+                onChange={(event) => setSelected(event.target.checked ? [...ids, rule.id] : ids.filter((id) => id !== rule.id))}
+              />
+              Select #{rule.id}
+            </label>
+          ) : null}
+          <p className="rule-text"><Linked text={rule.body} /></p>
+          <div className="rule-foot meta">
+            #{rule.id} · {who(rule.from)} to {targetLabel(rule.to)} · {rule.body.length} characters · <When ts={rule.createdAt} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <Section title="Standing rules">
-      <p className="hint">Every agent's brief includes these. Add one on the Messages page by ticking “Standing rule”.</p>
+      <p className="hint">
+        Add a rule on the Messages page by ticking “Standing rule”. People can retire any rule; the lead can retire
+        only agents' rules. Select up to 200 rules at a time.
+      </p>
       {rules.data ? (
-        rules.data.length === 0 ? (
-          <Empty title="No standing rules" />
-        ) : (
-          <ol className="rules">
-            {rules.data.map((rule) => (
-              <li key={rule.id} className="rule">
-                <p className="rule-text">
-                  <Linked text={rule.body} />
-                </p>
-                <div className="rule-foot">
-                  <span className="meta">
-                    #{rule.id} · {who(rule.from)} to {targetLabel(rule.to)} · <When ts={rule.createdAt} />
-                  </span>
-                  <ConfirmButton label="Remove" confirm="Remove rule" danger onConfirm={() => api.removeRule(rule.id)} />
-                </div>
-              </li>
-            ))}
-          </ol>
-        )
-      ) : rules.error ? (
-        <ErrorBox error={rules.error} onRetry={rules.reload} />
-      ) : (
-        <Loading />
-      )}
+        <>
+          <p>
+            {rules.data.stats.count} active rules · {rules.data.stats.characters} characters · {rules.data.stats.shown} rules
+            {' '}shown in {rules.data.stats.lead ? "the current lead's brief" : 'the brief rule budget (no lead seated)'}.
+          </p>
+          <p className="hint">
+            Briefs show at most 600 characters per rule, within a shared budget of up to 4,000 characters.
+            The goal, task and report can leave less room.
+          </p>
+          {active.length ? (
+            <form onSubmit={retire}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ids.length === Math.min(active.length, 200)}
+                  disabled={action.busy}
+                  onChange={(event) => setSelected(event.target.checked ? active.slice(0, 200).map((rule) => rule.id) : [])}
+                />
+                {active.length > 200 ? 'Select first 200 rules' : 'Select all active rules'}
+              </label>
+              {renderRules(active, true)}
+              <label className="inline">
+                Reason <input value={reason} maxLength={4000} onChange={(event) => setReason(event.target.value)} />
+              </label>
+              <button className="danger" disabled={!ids.length || !reason.trim() || action.busy}>
+                Retire selected ({ids.length})
+              </button>
+              {action.error ? <p className="error">{action.error}</p> : null}
+            </form>
+          ) : <Empty title="No standing rules" />}
+          <details>
+            <summary>Retired rules ({retired.length})</summary>
+            {renderRules(retired, false)}
+          </details>
+        </>
+      ) : rules.error ? <ErrorBox error={rules.error} onRetry={rules.reload} /> : <Loading />}
     </Section>
   );
 }

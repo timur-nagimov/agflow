@@ -16,10 +16,12 @@ import {
 } from '../format';
 import { useAction } from '../hooks';
 import { useHub } from '../hub';
+import { BOARD_PAGE, boardItems } from '../lists';
 import { routeHref } from '../route';
 
 export function BoardView() {
   const { tasks } = useHub();
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [showClosed, setShowClosed] = useState(false);
   const [creating, setCreating] = useState(false);
   if (!tasks.data) return tasks.error ? <ErrorBox error={tasks.error} onRetry={tasks.reload} /> : <Loading />;
@@ -61,9 +63,14 @@ export function BoardView() {
                 <h2>{column.label}</h2>
                 <span className="count">{groups[column.key].length}</span>
               </header>
-              {groups[column.key].map((task) => (
+              {boardItems(groups[column.key], expanded.includes(column.key)).map((task) => (
                 <TaskCard key={task.id} task={task} />
               ))}
+              {groups[column.key].length > BOARD_PAGE && !expanded.includes(column.key) ? (
+                <button className="column-more" onClick={() => setExpanded([...expanded, column.key])}>
+                  Show all {groups[column.key].length}
+                </button>
+              ) : null}
               {groups[column.key].length === 0 ? <p className="column-empty">{column.hint}</p> : null}
             </section>
           ))}

@@ -199,6 +199,8 @@ export function createApi(fetchFn: FetchFn, onUnauthorized: () => void = () => {
     sendMessage: async (message: NewMessage) =>
       (await request<{ message: Message }>('POST', '/api/messages', message)).message,
     rules: async () => (await request<{ rules: Message[] }>('GET', '/api/rules')).rules,
+    ruleSummary: () => request<{ rules: Message[]; stats: { count: number; characters: number; shown: number; lead: boolean } }>('GET', '/api/rules?includeRetired=true'),
+    retireRules: (ids: number[], reason: string) => request<{ ok: true }>('POST', '/api/rules/retire', { ids, reason }),
     removeRule: (id: number) => request<{ ok: true }>('DELETE', `/api/rules/${id}`),
 
     events: async (query: EventQuery = {}) =>

@@ -67,6 +67,7 @@ import {
 } from '../format';
 import { useAction, useData, useNow } from '../hooks';
 import { useHub } from '../hub';
+import { LIST_PAGE } from '../lists';
 import { RunnerActions } from '../RunnerActions';
 import { routeHref } from '../route';
 
@@ -75,10 +76,15 @@ const LISTED_NOTES = new Set<TaskNote['kind']>(['progress', 'release']);
 
 export function TaskView({ id }: { id: string }) {
   const { status, runners } = useHub();
+  const [messageLimit, setMessageLimit] = useState(LIST_PAGE);
+  const threadMessages = useData(() => api.messages({ taskId: id, limit: messageLimit }), [id, messageLimit], {
+    relevant: (event) => event.type === 'message.sent' && event.subject === id,
+    keep: true,
+  });
   // With 6.17's subjects, the events of the task's attempts name the task too.
   const detail = useData(() => api.task(id), [id], { relevant: (event) => concernsTask(event, id) });
   if (!detail.data) return detail.error ? <ErrorBox error={detail.error} onRetry={detail.reload} /> : <Loading />;
-  const { task, notes, events, messages, attempts, submissions } = detail.data;
+  const { task, notes, events, attempts, submissions } = detail.data;
   const repo = status.data?.project.repo;
   const goalVersion = status.data?.goalVersion;
   const thread = threadTarget(task);
@@ -174,7 +180,14 @@ export function TaskView({ id }: { id: string }) {
         <div className="stack">
           {task.currentAttempt ? <CurrentLog attemptId={task.currentAttempt} /> : null}
           <Section title="Thread">
-            <MessageList messages={[...messages].reverse()} />
+            {threadMessages.data ? (
+              <MessageList messages={threadMessages.data} limit={messageLimit} />
+            ) : threadMessages.error ? (
+              <ErrorBox error={threadMessages.error} onRetry={threadMessages.reload} />
+            ) : <Loading />}
+            {threadMessages.data?.length === messageLimit && messageLimit < 500 ? (
+              <button onClick={() => setMessageLimit(Math.min(500, messageLimit + LIST_PAGE))}>Show more</button>
+            ) : null}
             <Composer to={thread.to} taskId={thread.taskId} placeholder={thread.placeholder} />
           </Section>
           <Section title="History">
@@ -197,10 +210,11 @@ function NextTry({ task }: { task: Task }) {
   return text ? <Fact label="Next try">{text}</Fact> : null;
 }
 
-/** Every attempt of the task in the order they ran, each linking its attempt page (design 11). */
+/** The task's attempts in the order they ran, the newest LIST_PAGE until "Show more", each linking its page (design 11). */
 function Attempts({ attempts, current }: { attempts: Attempt[]; current: string | null }) {
+  const [limit, setLimit] = useState(LIST_PAGE);
   // The hub lists them newest first.
-  const ordered = [...attempts].reverse();
+  const ordered = attempts.slice(0, limit).reverse();
   return (
     <section className="card table-card attempts-card">
       <header className="card-head">
@@ -248,6 +262,7 @@ function Attempts({ attempts, current }: { attempts: Attempt[]; current: string 
           ))}
         </tbody>
       </table>
+      {attempts.length > limit ? <button onClick={() => setLimit(limit + LIST_PAGE)}>Show more</button> : null}
     </section>
   );
 }
@@ -281,10 +296,11 @@ function CurrentLog({ attemptId }: { attemptId: string }) {
 
 /** A runner agent's submissions, newest first, each with its outcome in plain words (design 6.13). */
 function Submissions({ submissions }: { submissions: SubmissionRecord[] }) {
+  const [limit, setLimit] = useState(LIST_PAGE);
   return (
     <Section title="Submissions">
       <ol className="submission-records">
-        {submissions.map((record) => {
+        {submissions.slice(0, limit).map((record) => {
           const outcome = submissionOutcome(record);
           return (
             <li key={record.id} className="submission-record">
@@ -310,6 +326,7 @@ function Submissions({ submissions }: { submissions: SubmissionRecord[] }) {
           );
         })}
       </ol>
+      {submissions.length > limit ? <button onClick={() => setLimit(limit + LIST_PAGE)}>Show more</button> : null}
     </Section>
   );
 }
@@ -775,18 +792,24 @@ function NoteItem({ note }: { note: TaskNote }) {
   );
 }
 
+/** The task's notes, newest first, the newest LIST_PAGE until "Show more". */
 function Notes({ notes }: { notes: TaskNote[] }) {
+  const [limit, setLimit] = useState(LIST_PAGE);
   return (
     <Section title="Notes">
       {notes.length === 0 ? (
         <p className="muted">Agents post progress notes here.</p>
       ) : (
         <ol className="notes">
-          {[...notes].reverse().map((note) => (
-            <NoteItem key={note.id} note={note} />
-          ))}
+          {[...notes]
+            .reverse()
+            .slice(0, limit)
+            .map((note) => (
+              <NoteItem key={note.id} note={note} />
+            ))}
         </ol>
       )}
+      {notes.length > limit ? <button onClick={() => setLimit(limit + LIST_PAGE)}>Show more</button> : null}
     </Section>
   );
 }

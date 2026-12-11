@@ -4,6 +4,7 @@ import { api } from '../api';
 import { phaseLabel, runnerActionsFor } from '../attempts';
 import { AttemptLink, Empty, ErrorBox, Lamp, Loading, PageHead, TaskLink, When } from '../components';
 import { VENDOR_NAMES } from '../format';
+import { LIST_PAGE, newestOf } from '../lists';
 import { useData } from '../hooks';
 import { useHub } from '../hub';
 import { RunnerActions } from '../RunnerActions';
@@ -39,13 +40,15 @@ export function AgentsView() {
     refreshMs: 30_000,
   });
   const status = useData(() => api.status(), [], { relevant: seatChanged, refreshMs: 30_000 });
+  const [limit, setLimit] = useState(LIST_PAGE);
   const [showGone, setShowGone] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   if (!agents.data) return agents.error ? <ErrorBox error={agents.error} onRetry={agents.reload} /> : <Loading />;
   const active = agents.data.filter((agent) => agent.status === 'active').length;
   const idle = agents.data.filter((agent) => agent.status === 'idle').length;
   const gone = agents.data.length - active - idle;
-  const shown = agents.data.filter((agent) => showGone || agent.status !== 'gone');
+  const filtered = agents.data.filter((agent) => showGone || agent.status !== 'gone');
+  const shown = newestOf(filtered, (agent) => agent.createdAt, limit);
   // The hub-wide status stands in until the page's own answers; undefined while neither has, so the seat is unknown.
   const seat = (status.data ?? hub.status.data)?.leadSeat;
   const openAttempts = new Map((attempts.data ?? []).map((attempt) => [attempt.id, attempt]));
@@ -171,6 +174,7 @@ export function AgentsView() {
           </table>
         </div>
       )}
+      {filtered.length > limit ? <button onClick={() => setLimit(limit + LIST_PAGE)}>Show more</button> : null}
       <p className="hint">Active means seen in the last 10 minutes, idle within 2 hours. Older sessions count as disconnected.</p>
     </div>
   );
