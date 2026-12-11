@@ -464,7 +464,8 @@ describe('Codex replies', () => {
           : { exit_code: 0, output: 'gate go is open\n', wall_time_seconds: 1 };
       },
     });
-    // exec_command gets no timeout_ms: the pinned 0.159.2 declares none, and the cell's own deadline bounds the step.
+    // exec_command gets no timeout_ms: the pinned 0.177.1 declares none (nor did 0.159.2), and the cell's own deadline
+    // bounds the step.
     expect(calls[0]?.[1]).toEqual({ cmd: step.cmd, yield_time_ms: 1000 });
     expect(inboxChecks).toBe(2);
     expect(calls.map(([name]) => name)).toEqual(['exec_command', 'write_stdin', 'write_stdin']);

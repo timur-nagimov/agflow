@@ -1,7 +1,8 @@
-// Reply builders for the scripted Responses API (design 15.1). With the pinned slug, Codex 0.159.2 runs Code Mode:
-// the model has one freeform `exec` tool that runs JavaScript, and exec_command, write_stdin, apply_patch and the MCP
-// tools (tools.mcp__agflow__<tool>) are nested inside it. So a scripted tool call is a custom_tool_call named exec
-// whose input is JavaScript. The failure replies have the shapes Codex 0.159.2 classified in the probes.
+// Reply builders for the scripted Responses API (design 15.1). With the pinned slug, Codex runs Code Mode (0.159.2
+// did, and 0.177.1 still does): the model has one freeform `exec` tool that runs JavaScript, and exec_command,
+// write_stdin, apply_patch and the MCP tools (tools.mcp__agflow__<tool>) are nested inside it. So a scripted tool call
+// is a custom_tool_call named exec whose input is JavaScript. The failure replies have the shapes Codex 0.159.2
+// classified in the probes.
 import { randomUUID } from 'node:crypto';
 
 /** A Responses API output item; ids are added when the reply is streamed. */
@@ -64,8 +65,8 @@ export interface RateLimitHeadersOptions {
 }
 
 /**
- * The x-codex-* headers Codex 0.159.2 turns into account/rateLimits/updated (the probes saw used percent rounded,
- * window minutes and resetsAt in epoch seconds). They can go with any reply.
+ * The x-codex-* headers Codex 0.159.2 and 0.177.1 turn into account/rateLimits/updated (the probes saw used percent
+ * rounded, window minutes and resetsAt in epoch seconds). They can go with any reply.
  */
 export function rateLimitHeaders(options: RateLimitHeadersOptions): Record<string, string> {
   const headers: Record<string, string> = {};

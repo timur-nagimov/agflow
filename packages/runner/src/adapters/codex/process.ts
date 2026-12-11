@@ -45,7 +45,7 @@ export interface AppServerProcess {
 const startups = new Map<string, Promise<void>>();
 const SQLITE_FAILURE = 'failed to initialize sqlite state runtime';
 const STDERR_HEAD_BYTES = 4096;
-// userAgent is `agflow/0.159.2 (Mac OS 26.6.2; arm64) ...`: the version follows the client name.
+// userAgent is `agflow/0.177.1 (Mac OS 26.6.2; arm64) ...`: the version follows the client name.
 const USER_AGENT_VERSION = /^[^/]+\/([^\s/]+)(?: |$)/;
 const PIPES_MS = 1000;
 
@@ -210,8 +210,8 @@ async function start(options: OpenAppServerOptions): Promise<AppServerProcess> {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean);
-      // 0.159.2 prints a WARNING before the Error line (a missing CODEX_HOME), so an Error line is the reason when
-      // there is one.
+      // 0.159.2 and 0.177.1 print a WARNING before the Error line (a missing CODEX_HOME), so an Error line is the
+      // reason when there is one.
       const reason = lines.find((line) => line.startsWith('Error:')) ?? lines[0];
       const how = stopped.done
         ? stopped.value.signal

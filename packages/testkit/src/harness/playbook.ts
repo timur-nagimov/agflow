@@ -38,7 +38,7 @@ export const CLOSING_TEXT = 'Every step of my program has run; there is nothing 
 /** How a playbook error starts: the agent sees it as text, and the scenario fails on it. */
 export const PLAYBOOK_ERROR = 'agflow playbook error';
 
-/** Codex 0.159.2's answer for an exec cell that yielded while its script still ran. */
+/** Codex's answer (0.159.2, 0.177.1) for an exec cell that yielded while its script still ran. */
 const CELL_STILL_RUNNING = 'Script running with cell ID';
 
 /** Claude Code 2.1.285's Bash result for a command it moved to the background, at its timeout or for a message. */
