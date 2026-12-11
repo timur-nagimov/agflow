@@ -234,6 +234,12 @@ describe('Codex approval mapping', () => {
     }
     expect(approvalFromRequest(fileMethod, { ...patchRequest.params, grantRoot: 1 })).toBeNull();
   });
+
+  test('a humanCommand approval, which only a person may answer, is never relayed', () => {
+    // The runner never declares requiredHumanApproval; one that came anyway is declined as unparsable.
+    expect(approvalFromRequest(commandMethod, { ...command.params, kind: 'humanCommand' })).toBeNull();
+    expect(approvalFromRequest(commandMethod, { ...command.params, kind: 'command' })).not.toBeNull();
+  });
 });
 
 describe('CodexSession approvals', () => {

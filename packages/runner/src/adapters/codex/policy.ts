@@ -17,7 +17,7 @@ const MANAGED_LAYERS = {
   legacyManagedConfigTomlFromMdm: true,
 } satisfies Record<ConfigLayerSource['type'], boolean>;
 
-/** A layer type the generated types do not know counts as managed: they lag 0.159.2's wire format. */
+/** A layer type the generated types do not know counts as managed: they can lag the wire format, as 0.159.2's did. */
 function managedLayer(type: string): boolean {
   return (MANAGED_LAYERS as Record<string, boolean | undefined>)[type] ?? true;
 }
@@ -34,12 +34,18 @@ const PLAN_NAMES = {
   self_serve_business_usage_based: 'ChatGPT Business Usage Based',
   business: 'ChatGPT Business',
   ent26: 'ChatGPT Enterprise',
+  // Named after the generated plan ids; Codex 0.177.1 added them.
+  hc_consumption: 'ChatGPT Healthcare Consumption',
+  law: 'ChatGPT Law',
+  finserv: 'ChatGPT Financial Services',
   enterprise_cbp_automation: 'ChatGPT Enterprise Automation',
   enterprise_cbp_usage_based: 'ChatGPT Enterprise Usage Based',
   enterprise: 'ChatGPT Enterprise',
   edu: 'ChatGPT Edu',
   edu_plus: 'ChatGPT Edu Plus',
   edu_pro: 'ChatGPT Edu Pro',
+  sci: 'ChatGPT Science',
+  sci_plus: 'ChatGPT Science Plus',
   unknown: 'ChatGPT (unknown plan)',
 } satisfies Record<PlanType, string>;
 
@@ -56,14 +62,16 @@ const allowedApprovalPolicies = z
 
 /**
  * The fields of the requirements the classification reads. The generated type names all but one of them, so a re-pin
- * that renames any of those stops compiling here; allowedApprovalsReviewers is on 0.159.2's wire, though its generated
- * type omits it. autoReview is read only for whether it is set.
+ * that renames any of those stops compiling here; allowedApprovalsReviewers is on the wire (0.159.2 and 0.177.1 both
+ * send it), though its generated type omits it. autoReview is read only for whether it is set. allowLocal, which
+ * 0.177.1 added, is false only when the policy allows no local sessions, such as the runner's.
  */
 const READ_FIELDS = {
   allowedApprovalsReviewers: allowedValues,
   allowedApprovalPolicies,
   allowedSandboxModes: allowedValues,
   autoReview: z.unknown().optional(),
+  allowLocal: z.boolean().nullish(),
 } satisfies Partial<Record<keyof ConfigRequirements | 'allowedApprovalsReviewers', unknown>>;
 
 /**
@@ -82,12 +90,14 @@ const SPEAKS_OF_APPROVALS = /approv|reviewer|guardian/i;
 
 /**
  * The requirements' own fields whose names and contents the name rule leaves alone: the read fields, which the schema
- * reads whole, and the restrictions of computer use and the external browser. Those restrict computer use and the
- * browser and nothing else (design 6.10, Managed devices), though the generated types name persistent approvals there.
+ * reads whole, the restrictions of computer use and the external browser, and the telemetry settings. The first two
+ * restrict computer use and the browser and nothing else (design 6.10, Managed devices), though the generated types
+ * name persistent approvals there; otel (0.177.1) only says where telemetry goes, though it names the guardian's
+ * assessments, which it may log.
  */
 const NOT_SCANNED: ReadonlySet<string> = new Set([
   ...Object.keys(READ_FIELDS),
-  ...(['computerUse', 'browserUse'] satisfies (keyof ConfigRequirements)[]),
+  ...(['computerUse', 'browserUse', 'otel'] satisfies (keyof ConfigRequirements)[]),
 ]);
 
 /**
@@ -157,6 +167,8 @@ export function classifyCodexPolicy(input: {
   let problem: string | null = null;
   if (input.requirements !== null && answer === null) {
     problem = 'cannot read the managed policy';
+  } else if (requirements?.allowLocal === false) {
+    problem = 'managed policy does not allow local Codex sessions';
   } else if (
     requirements?.allowedSandboxModes != null &&
     !requirements.allowedSandboxModes.includes('workspace-write')
@@ -183,6 +195,13 @@ export function classifyCodexPolicy(input: {
   return { managedPolicy, approvalsReservedToOwner, problem };
 }
 
+/** Every login that is not ChatGPT, as preflight reports it: a re-pin must place each new one. */
+const LOGIN_PROBLEMS = {
+  apiKey: 'an API key would replace the subscription',
+  amazonBedrock: 'Amazon Bedrock is not a ChatGPT login',
+  gcp: 'Google Cloud is not a ChatGPT login',
+} satisfies Record<Exclude<NonNullable<GetAccountResponse['account']>['type'], 'chatgpt'>, string>;
+
 export function codexAccountIdentity(account: GetAccountResponse['account']): {
   accountId: string | null;
   plan: string | null;
@@ -195,14 +214,12 @@ export function codexAccountIdentity(account: GetAccountResponse['account']): {
       problem: null,
     };
   }
-  return {
-    accountId: null,
-    plan: null,
-    problem:
-      account === null
-        ? 'not logged in'
-        : account.type === 'apiKey'
-          ? 'an API key would replace the subscription'
-          : 'Amazon Bedrock is not a ChatGPT login',
-  };
+  return { accountId: null, plan: null, problem: account === null ? 'not logged in' : loginProblem(account.type) };
+}
+
+/** A login type the generated types do not know is no ChatGPT login either. */
+function loginProblem(type: string): string {
+  return Object.hasOwn(LOGIN_PROBLEMS, type)
+    ? LOGIN_PROBLEMS[type as keyof typeof LOGIN_PROBLEMS]
+    : `${JSON.stringify(type)} is not a ChatGPT login`;
 }

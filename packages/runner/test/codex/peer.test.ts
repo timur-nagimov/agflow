@@ -168,7 +168,7 @@ describe('writeCodexShim', () => {
       approvalsReviewer: 'user',
       sandbox: { type: 'workspaceWrite', writableRoots: [`${clone}/.git`], networkAccess: false },
     });
-    // Fields 0.159.2 sends beyond the generated types.
+    // Fields 0.159.2 and 0.177.1 send beyond the generated types.
     expect(started).toMatchObject({
       runtimeWorkspaceRoots: [clone, `${clone}/.git`],
       multiAgentMode: 'explicitRequestOnly',
@@ -231,7 +231,7 @@ describe('writeCodexShim', () => {
     expect(notifications).toEqual([]);
   }, 20_000);
 
-  test('refuses requests before initialize and a second initialize, as 0.159.2 does', async () => {
+  test('refuses requests before initialize and a second initialize, as 0.159.2 and 0.177.1 do', async () => {
     const { bin, dir } = shimAt(codexScenario());
     const { rpc } = start(bin, dir);
     const early = await failure(rpc.request('thread/start', { cwd: dir }));
@@ -243,7 +243,7 @@ describe('writeCodexShim', () => {
     expect((await rpc.request('thread/start', { cwd: dir })).thread.id).toBe(FAKE_THREAD_ID);
   }, 20_000);
 
-  test('exits 1 with the two lines of 0.159.2 when CODEX_HOME does not exist', async () => {
+  test('exits 1 with the two lines of 0.159.2 and 0.177.1 when CODEX_HOME does not exist', async () => {
     const { bin, dir } = shimAt(codexScenario({ stderr: ['never written'] }));
     const missing = join(dir, 'no-such-home');
     const { proc, rpc, drained, log } = start(bin, dir, { CODEX_HOME: missing });
@@ -271,7 +271,7 @@ describe('scripted follow-ups', () => {
             then: [
               { notify: m.turnStarted(threadId, m.turn({ id: turnId, status: 'inProgress' })) },
               { notify: m.threadStatusChanged(threadId, ['waitingOnApproval']) },
-              // As 0.159.2 does it after the client's answer: resolved, the declined item, the end of the turn.
+              // As Codex does it after the client's answer: resolved, the declined item, the end of the turn.
               {
                 request: m.commandApprovalRequest({ threadId, turnId, item: command, reason: 'write outside' }),
                 afterAnswer: [
@@ -428,7 +428,7 @@ describe('the record', () => {
     expect(await failure(initialize)).toBeInstanceOf(RpcClosed);
     expect(await first.proc.exited).toBe(7);
     await first.drained;
-    // The reason is the first line, as with 0.159.2, which writes nothing else there on a start.
+    // The reason is the first line, as with 0.159.2 and 0.177.1, which write nothing else there on a start.
     expect(readFileSync(first.log, 'utf8')).toBe('Error: failed to initialize sqlite state runtime\n');
     const ids: string[] = [];
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -544,7 +544,7 @@ describe('process groups', () => {
 });
 
 describe('codexMessages', () => {
-  test('build the 0.159.2 shapes recorded in the probes', () => {
+  test('build the shapes recorded in the probes', () => {
     const usage = m.rateLimitsUpdated({
       primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1793207969 },
       secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1793290769 },
@@ -628,7 +628,7 @@ describe('codexMessages', () => {
     expect(masked(built)).toEqual(masked(recorded));
   }
 
-  test('reproduce the messages 0.159.2 sent in the probes, fed the recorded inputs', () => {
+  test('reproduce the messages 0.177.1 sent in the probes, fed the recorded inputs', () => {
     const recorded = probeMessages;
     const esc = recorded.commandApprovalRequest.params;
     const declinedItem = m.commandExecutionItem({
@@ -653,7 +653,7 @@ describe('codexMessages', () => {
       exitCode: 0,
       output: 'hi\n',
       source: 'unifiedExecStartup',
-      processId: '63721',
+      processId: '54667',
     });
     same(m.itemCompleted(code.threadId, code.turnId, completed), recorded.commandExecutionCompleted);
 
@@ -671,11 +671,11 @@ describe('codexMessages', () => {
     const mcp = recorded.mcpToolCallFailed.params;
     const failed = m.mcpToolCallItem({
       id: mcp.item.id,
-      tool: 'submit',
-      args: { note: 'x' },
+      tool: 'get_task',
+      args: { id: 'T-404' },
       status: 'failed',
-      result: 'refused: dirty',
-      durationMs: 0,
+      result: 'agflow hub: task T-404 not found',
+      durationMs: 52,
     });
     same(m.itemCompleted(mcp.threadId, mcp.turnId, failed), recorded.mcpToolCallFailed);
 

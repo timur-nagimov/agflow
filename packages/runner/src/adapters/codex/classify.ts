@@ -8,15 +8,29 @@ import type { CodexErrorInfo, RateLimitSnapshot, RateLimitWindow } from './proto
 
 export type CodexErrorKind = NonNullable<Extract<AgentEvent, { type: 'turn_ended' }>['errorKind']>;
 
-// A protocol re-pin must place every new string variant, even though runtime unknowns stay vendor errors.
-const ERROR_KINDS = {
+/**
+ * The kind of every string variant of the generated CodexErrorInfo. A protocol re-pin must place every new one, even
+ * though runtime unknowns stay vendor errors. The generated union ends in a bare string and an open object, which
+ * absorb its literals, so the type cannot check this table: classify.test.ts reads the variants from the generated
+ * file instead.
+ */
+export const CODEX_ERROR_KINDS = {
   contextWindowExceeded: 'context',
   sessionBudgetExceeded: 'session_budget',
   usageLimitExceeded: 'quota',
+  // Spend caps of an API key, project or organization: the account cannot spend until someone raises the cap.
+  apiKeySpendLimitExceeded: 'quota',
+  projectSpendLimitExceeded: 'quota',
+  organizationSpendLimitExceeded: 'quota',
   rateLimitExceeded: 'vendor',
   flexUnavailable: 'vendor',
   serverOverloaded: 'vendor',
+  modelNotFound: 'vendor',
+  policyCapacityUnavailable: 'vendor',
+  // A managed inference hook refused the request: device policy, which no retry changes.
+  inferenceHookDenied: 'policy',
   cyberPolicy: 'policy',
+  bioPolicy: 'policy',
   misalignmentPolicyViolation: 'policy',
   tooManyDenials: 'denials',
   internalServerError: 'vendor',
@@ -25,7 +39,9 @@ const ERROR_KINDS = {
   threadRollbackFailed: 'vendor',
   sandboxError: 'vendor',
   other: 'vendor',
-} satisfies Record<Extract<CodexErrorInfo, string>, CodexErrorKind>;
+} as const satisfies Record<string, CodexErrorKind>;
+
+type CodexErrorVariant = keyof typeof CODEX_ERROR_KINDS;
 
 /**
  * The error kind of a failed turn; null for activeTurnNotSteerable, which rejects a steer and never fails a turn.
@@ -44,15 +60,21 @@ function errorInfoKind(info: CodexErrorInfo | null): CodexErrorKind | null {
   // A steer rejection never ends a turn, even while the account is exhausted.
   if (info !== null && typeof info === 'object' && 'activeTurnNotSteerable' in info) return null;
   if (typeof info === 'string') {
-    return Object.hasOwn(ERROR_KINDS, info) ? ERROR_KINDS[info] : 'vendor';
+    return Object.hasOwn(CODEX_ERROR_KINDS, info) ? CODEX_ERROR_KINDS[info as CodexErrorVariant] : 'vendor';
   }
   if (info !== null && typeof info === 'object') {
-    if ('httpConnectionFailed' in info && info.httpConnectionFailed?.httpStatusCode === 401) return 'auth';
-    if ('responseStreamConnectionFailed' in info && info.responseStreamConnectionFailed?.httpStatusCode === 401) {
-      return 'auth';
-    }
+    if (httpStatusCode(info, 'httpConnectionFailed') === 401) return 'auth';
+    if (httpStatusCode(info, 'responseStreamConnectionFailed') === 401) return 'auth';
   }
   return 'vendor';
+}
+
+/** The httpStatusCode of an object variant, read defensively: the generated union admits any object. */
+function httpStatusCode(info: object, variant: string): unknown {
+  if (!Object.hasOwn(info, variant)) return undefined;
+  const detail: unknown = (info as Record<string, unknown>)[variant];
+  if (typeof detail !== 'object' || detail === null) return undefined;
+  return (detail as { httpStatusCode?: unknown }).httpStatusCode;
 }
 
 /** The adapter acts only on the error Codex gives up on (design 9.2): willRetry true means it is still retrying. */

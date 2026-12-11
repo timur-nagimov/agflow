@@ -45,6 +45,7 @@ export function mcp(
       httpOrigin: null,
       serverInfo: null,
       serverCapabilities: null,
+      toolListMeta: null,
       tools: Object.fromEntries(tools.map((tool) => [tool, { name: tool, inputSchema: { type: 'object' } }])),
       toolsError: null,
       resources: [],

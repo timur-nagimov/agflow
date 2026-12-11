@@ -298,7 +298,7 @@ describe('CodexSession events', () => {
       toolEnded(exec.id, { ok: false, denied: true }),
       { type: 'tool_started', toolId: 'patch', name: 'apply_patch', input: '', command: null },
       toolEnded('patch', { ok: false, denied: true }),
-      { type: 'tool_started', toolId: call.id, name: 'mcp__agflow__submit', input: '{"note":"x"}', command: null },
+      { type: 'tool_started', toolId: call.id, name: 'mcp__agflow__get_task', input: '{"id":"T-404"}', command: null },
       toolEnded(call.id, { ok: false }),
       turnEnded(3),
     ]);
@@ -420,7 +420,8 @@ describe('CodexSession events', () => {
     expect(
       await run([
         begin(),
-        // An interrupt with a command approval pending: Codex never completes that command's item.
+        // An interrupt with a command approval pending, as 0.159.2 ended it: that command's item never completed
+        // before the turn's end. (0.177.1 completes it declined first; the real-binary suite covers that order.)
         m.itemStarted(MAIN, TURN, exec),
         m.itemStarted(MAIN, TURN, call),
         m.itemStarted(CHILD, 'child-turn', child),
@@ -629,6 +630,9 @@ describe('CodexSession events', () => {
     ]);
   });
 
+  /** The recorded usage limit's five-hour reset, in ms: the limiting window's. */
+  const recordedReset = probes.usageLimitRateLimits.params.rateLimits.primary.resetsAt * 1000;
+
   test('recorded usage-limit sequence emits exhausted quota in milliseconds before the failed turn', async () => {
     const now = 1793200000000;
     spyOn(Date, 'now').mockReturnValue(now);
@@ -637,7 +641,7 @@ describe('CodexSession events', () => {
       accountId: null,
       quota: {
         state: 'exhausted',
-        resetsAt: 1793207969000,
+        resetsAt: recordedReset,
         windows: { fiveHour: 1, weekly: 0.1 },
         paidUsage: 'disabled',
         updatedAt: now,
@@ -735,7 +739,7 @@ describe('CodexSession events', () => {
         accountId: null,
         quota: {
           state: 'exhausted',
-          resetsAt: 1793207969000,
+          resetsAt: recordedReset,
           windows: { fiveHour: 1, weekly: 0.1 },
           paidUsage: 'disabled',
           updatedAt: now,
@@ -753,7 +757,8 @@ describe('CodexSession events', () => {
         answers: {
           'account/read': {
             result: {
-              account: { type: 'chatgpt', email: 'owner@example.com', planType: 'plus' },
+              account: { type: 'chatgpt', email: 'owner@example.com', planType: 'plus', workspaceName: null },
+              userId: null,
               requiresOpenaiAuth: true,
             },
           },

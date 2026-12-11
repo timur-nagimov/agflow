@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { classifyCodexPolicy, codexAccountIdentity } from '../../src/adapters/codex/policy';
+import type { PlanType } from '../../src/adapters/codex/protocol/PlanType';
 import type {
   ApprovalsReviewer,
   ConfigLayerSource,
@@ -337,6 +338,40 @@ describe('classifyCodexPolicy', () => {
     }
   });
 
+  test("telemetry settings are no statement about approvals, though they name the guardian's assessments", () => {
+    const exporter = { 'otlp-http': { endpoint: 'https://otel.example.com', headers: {}, protocol: 'json', tls: null } };
+    const otel = {
+      headers_helper: null,
+      headers_helper_refresh_interval_ms: null,
+      tool_result: null,
+      log_sse_deltas: null,
+      log_user_prompt: false,
+      log_agent_responses: null,
+      log_guardian_assessments: true,
+      environment: 'prod',
+      exporter,
+      trace_exporter: null,
+      metrics_exporter: null,
+      span_attributes: null,
+      tracestate: null,
+    };
+    expect(classifyCodexPolicy({ requirements: withFields({ otel }), config })).toEqual(open);
+    // Elsewhere the same name still speaks of approvals.
+    expect(classifyCodexPolicy({ requirements: withFields({ newThing: { log_guardian_assessments: true } }), config })).toEqual(unread);
+  });
+
+  test('a policy that allows no local sessions is a problem, whatever else it allows', () => {
+    expect(requirements.requirements?.allowLocal).toBe(true);
+    expect(classifyCodexPolicy({ requirements: without('allowLocal'), config })).toEqual(open);
+    expect(classifyCodexPolicy({ requirements: withFields({ allowLocal: null }), config })).toEqual(open);
+    expect(classifyCodexPolicy({ requirements: withFields({ allowLocal: false }), config })).toEqual({
+      ...open,
+      problem: 'managed policy does not allow local Codex sessions',
+    });
+    // An allowLocal of a shape the runner does not expect is a policy it cannot read.
+    expect(classifyCodexPolicy({ requirements: withFields({ allowLocal: 'no' }), config })).toEqual(unreadable);
+  });
+
   test('a field that does not speak of approvals passes through, and reserves nothing', () => {
     expect(classifyCodexPolicy({ requirements: withFields({ allowNewThing: true, newThing: { mode: 'strict' } }), config })).toEqual(open);
     expect(classifyCodexPolicy({ requirements: { ...requirements, source: 'mdm' }, config })).toEqual(open);
@@ -438,22 +473,33 @@ describe('classifyCodexPolicy', () => {
 describe('codexAccountIdentity', () => {
   test('hashes the email as given and labels a ChatGPT plan', () => {
     const email = 'Owner@Example.com';
-    expect(codexAccountIdentity({ type: 'chatgpt', email, planType: 'plus' })).toEqual({
+    expect(codexAccountIdentity({ type: 'chatgpt', email, planType: 'plus', workspaceName: null })).toEqual({
       accountId: createHash('sha256').update(email).digest('hex').slice(0, 16),
       plan: 'ChatGPT Plus',
       problem: null,
     });
-    expect(codexAccountIdentity({ type: 'chatgpt', email: null, planType: 'plus' })).toEqual({
+    expect(codexAccountIdentity({ type: 'chatgpt', email: null, planType: 'plus', workspaceName: 'Team' })).toEqual({
       accountId: null,
       plan: 'ChatGPT Plus',
       problem: null,
     });
   });
 
+  test('labels the plans 0.177.1 added', () => {
+    const plans = { hc_consumption: 'Healthcare', law: 'Law', finserv: 'Financial', sci: 'Science', sci_plus: 'Science Plus' };
+    for (const [planType, name] of Object.entries(plans)) {
+      const account = { type: 'chatgpt', email: null, planType: planType as PlanType, workspaceName: null } as const;
+      expect(codexAccountIdentity(account).plan).toStartWith(`ChatGPT ${name}`);
+    }
+  });
+
   const cases: [GetAccountResponse['account'], string][] = [
     [null, 'not logged in'],
     [{ type: 'apiKey' }, 'an API key would replace the subscription'],
-    [{ type: 'amazonBedrock', usesCodexManagedCredentials: true }, 'not a ChatGPT login'],
+    [{ type: 'amazonBedrock', usesCodexManagedCredentials: true }, 'Amazon Bedrock is not a ChatGPT login'],
+    [{ type: 'gcp' }, 'Google Cloud is not a ChatGPT login'],
+    // A login type the generated types do not know fails as well.
+    [{ type: 'futureLogin' } as unknown as GetAccountResponse['account'], '"futureLogin" is not a ChatGPT login'],
   ];
   for (const [account, problem] of cases) {
     test(`rejects ${account?.type ?? 'no account'}`, () => {

@@ -44,6 +44,7 @@ const mcp: ResultOf<'mcpServerStatus/list'> = {
       httpOrigin: null,
       serverInfo: null,
       serverCapabilities: null,
+      toolListMeta: null,
       tools: {},
       toolsError: null,
       resources: [],
@@ -97,7 +98,13 @@ const rateLimits: ResultOf<'account/rateLimits/read'> = {
 
 function answers(): ScriptedAnswers {
   return {
-    'account/read': { result: { account: { type: 'chatgpt', email, planType: 'plus' }, requiresOpenaiAuth: true } },
+    'account/read': {
+      result: {
+        account: { type: 'chatgpt', email, planType: 'plus', workspaceName: null },
+        userId: null,
+        requiresOpenaiAuth: true,
+      },
+    },
     'configRequirements/read': { result: recorded['configRequirements/read'] },
     'config/read': { result: recorded['config/read'] },
     'mcpServerStatus/list': { result: { data: [], nextCursor: null } },
@@ -168,11 +175,14 @@ async function probe(fixture: ReturnType<typeof setup>) {
 const blockedPolicy: ScriptedAnswers = {
   'configRequirements/read': {
     result: {
+      ...recorded['configRequirements/read'],
       requirements: { ...recorded['configRequirements/read'].requirements!, allowedSandboxModes: ['read-only'] },
     },
   },
 };
-const noAccount: ScriptedAnswers = { 'account/read': { result: { account: null, requiresOpenaiAuth: true } } };
+const noAccount: ScriptedAnswers = {
+  'account/read': { result: { account: null, userId: null, requiresOpenaiAuth: true } },
+};
 
 describe('runCodexPreflight', () => {
   test('returns only facts, quota and weakened; asks the preflight methods and ends the process', async () => {
