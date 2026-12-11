@@ -6,7 +6,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { DeadlineInputSchema, type OperatorProject, type ProjectResetResult } from '@agflow/core';
+import {
+  DeadlineInputSchema,
+  type OperatorProject,
+  type ProjectResetResult,
+  type Timeline,
+  type TimelineInput,
+  TimelineInputSchema,
+} from '@agflow/core';
 import { type ParsedArgs, UsageError, listFlag, stringFlag } from './args';
 import { loadCredentials } from './credentials';
 import type { FetchFn } from './hub-client';
@@ -21,7 +28,8 @@ const DEADLINE_EXAMPLE = '2026-11-16T18:00:00+03:00';
 
 export const START_HELP = `  agflow start --spec <file or URL> [--spec ...] --repo <owner/name or URL> [--create]
                [--collaborator <login>] [--name <project>] [--stack python|typescript|<any text>]
-               [--deadline <ISO 8601 with a zone, e.g. ${DEADLINE_EXAMPLE}, or +36h>] [--hub <url>] [--yes]
+               [--deadline <ISO 8601 with a zone, e.g. ${DEADLINE_EXAMPLE}, or +36h / +90m>]
+               [--starts <time>] [--stage "<time> <name>[: <note>]" ...] [--hub <url>] [--yes]
                                 Seed a repository with the spec and make it the hub's project; --yes replaces
                                 a hub project that has tasks without asking
 `;
@@ -91,16 +99,58 @@ const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000
  * the hub refuses it.
  */
 export function parseDeadline(value: string | undefined, now: number): string | null {
+  return parseTime(value, now, '--deadline');
+}
+
+function parseTime(value: string | undefined, now: number, flag: string): string | null {
   if (value === undefined) return null;
   const relative = value.match(/^\+(\d+(?:\.\d+)?)([mhd])$/);
-  if (relative) return new Date(now + Number(relative[1]) * (UNIT_MS[relative[2] as string] as number)).toISOString();
+  if (relative) {
+    const time = now + Number(relative[1]) * (UNIT_MS[relative[2] as string] as number);
+    if (!Number.isFinite(time) || Math.abs(time) > 8.64e15) throw new UsageError(`${flag} is out of range`);
+    return new Date(time).toISOString();
+  }
   const iso = value.replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?=Z|[+-])/, '$1:00');
   if (!DeadlineInputSchema.shape.deadline.safeParse(iso).success) {
     throw new UsageError(
-      `--deadline must be an ISO 8601 date and time with a zone, such as ${DEADLINE_EXAMPLE}, or +36h`,
+      `${flag} must be an ISO 8601 date and time with a zone, such as ${DEADLINE_EXAMPLE}, or +36h / +90m`,
     );
   }
   return new Date(iso).toISOString();
+}
+
+/** --starts follows the same time rule as --deadline. */
+export function parseStarts(value: string | undefined, now: number): string | null {
+  return parseTime(value, now, '--starts');
+}
+
+/** A stage is one time, a name and an optional note after a colon. */
+export function parseStage(value: string, now: number): TimelineInput['stages'][number] {
+  const match = value.trim().match(/^(\S+)\s+(.+)$/s);
+  if (!match) throw new UsageError('--stage needs "<time> <name>[: <note>]"');
+  const at = parseTime(match[1], now, '--stage') as string;
+  const text = match[2] as string;
+  const colon = text.indexOf(':');
+  const name = (colon === -1 ? text : text.slice(0, colon)).trim();
+  const note = colon === -1 ? null : text.slice(colon + 1).trim() || null;
+  const stage = { at, name, note };
+  const valid = TimelineInputSchema.shape.stages.element.safeParse(stage);
+  if (!valid.success) throw new UsageError(`--stage: ${valid.error.issues[0]?.message}`);
+  return stage;
+}
+
+/** The optional timeline of agflow start, validated before the repository or hub changes. */
+export function parseStartTimeline(args: ParsedArgs, now: number): TimelineInput | null {
+  if (args.flags.starts === undefined && args.flags.stage === undefined) return null;
+  if (args.flags.starts === true || args.flags.stage === true) throw new UsageError('--starts and --stage need values');
+  const input = {
+    startsAt: parseStarts(stringFlag(args, 'starts'), now),
+    deadline: parseDeadline(stringFlag(args, 'deadline'), now),
+    stages: listFlag(args, 'stage').map((stage) => parseStage(stage, now)),
+  };
+  const valid = TimelineInputSchema.safeParse(input);
+  if (!valid.success) throw new UsageError(`timeline: ${valid.error.issues[0]?.message}`);
+  return input;
 }
 
 const readable = (deadline: string | null): string =>
@@ -222,18 +272,19 @@ async function mayReplace(current: OperatorProject, yes: boolean, deps: StartDep
   return /^y(es)?$/i.test(answer.trim());
 }
 
-/** An operator route with the operator token: a GET, or a POST of the body. */
+/** An operator route with the operator token: a GET, or a POST/PUT of the body. */
 async function operatorCall<T>(
   deps: StartDeps,
   hub: string,
   token: { token: string; source: string },
   path: string,
   body?: object,
+  method: 'POST' | 'PUT' = 'POST',
 ): Promise<T> {
   let response: Response;
   try {
     response = await deps.fetch(`${hub}${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: body === undefined ? 'GET' : method,
       headers: { 'content-type': 'application/json', 'x-agflow-operator': token.token },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -268,7 +319,9 @@ export async function startCommand(args: ParsedArgs, io: Io, deps: StartDeps = d
         '~/.agflow/operator-token (mode 600)',
     );
   }
-  const deadline = parseDeadline(stringFlag(args, 'deadline'), deps.now());
+  const now = deps.now();
+  const deadline = parseDeadline(stringFlag(args, 'deadline'), now);
+  const timeline = parseStartTimeline(args, now);
   const stack = stringFlag(args, 'stack')?.trim() || null;
   const name = stringFlag(args, 'name')?.trim() || repo.name;
   // Asked before anything is made: the seed goes on the branch the hub's attempts start from (AGFLOW_MAIN_BRANCH), and
@@ -303,6 +356,14 @@ export async function startCommand(args: ParsedArgs, io: Io, deps: StartDeps = d
       `The hub's project is now "${reset.project.name}" (${reset.project.repo}), epoch ${reset.epoch}, with goal ` +
         `v${reset.goalVersion}, a standing rule for the stack and deadline ${readable(deadline)}.\n`,
     );
+    if (timeline) {
+      if (timeline.startsAt === null) {
+        const current = await operatorCall<Timeline>(deps, hub, token, '/api/operator/timeline');
+        timeline.startsAt = current.startsAt === null ? null : new Date(current.startsAt).toISOString();
+      }
+      await operatorCall<Timeline>(deps, hub, token, '/api/operator/timeline', timeline, 'PUT');
+      io.out(`Timeline set: start ${readable(timeline.startsAt)}, ${timeline.stages.length} stage(s), deadline ${readable(deadline)}.\n`);
+    }
     if (reset.archive) io.out(`The old project's database is archived on the hub's server at ${reset.archive}.\n`);
     io.out(`Runners move to the new project by themselves. Follow it at ${hub}\n`);
     return 0;
