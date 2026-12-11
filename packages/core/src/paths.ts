@@ -51,11 +51,13 @@ export function patternPrefix(pattern: string): string {
  * Conservative overlap test for owned-path patterns. Any path matching a pattern starts with that
  * pattern's literal prefix, so two patterns can only share a path when one prefix starts with the
  * other. A pattern that cannot be reasoned about has the empty prefix, which overlaps everything.
- * The test may flag pairs that cannot actually collide, but it never misses a real overlap.
+ * The test may flag pairs that cannot actually collide, but it never misses a real overlap. An
+ * exclusive resource (@game) is no path: it overlaps only the same resource, whatever its case.
  */
 export function pathsOverlap(a: readonly string[], b: readonly string[]): boolean {
   return a.some((x) =>
     b.some((y) => {
+      if (isExclusiveResource(x) || isExclusiveResource(y)) return x.toLowerCase() === y.toLowerCase();
       const px = patternPrefix(x);
       const py = patternPrefix(y);
       return px.startsWith(py) || py.startsWith(px);

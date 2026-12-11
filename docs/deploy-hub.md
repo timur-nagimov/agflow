@@ -257,15 +257,15 @@ start:
   to agents as project secrets, never in the spec, a goal or a standing rule. For ops, the stand's SSH keys and kubectl
   configuration go the same way.
 - **One player.** Two clients with the same game token fight each other. Every task that plays holds `@game` in its
-  owned paths, and the dispatcher never runs two tasks that name the same `@` resource at once. People who try the bot
-  by hand stop the player task first.
+  owned paths, and the dispatcher never runs two tasks that name the same `@` resource at once; a player frees it when
+  it submits. People who try the bot by hand stop the player task first.
 - **Stages.** A game moves from training rounds on a test server to final rounds on a final server: before the finals,
   change `GAME_URL` and tell the lead (a standing rule or a message), and set the deadline to the end of the finals.
   During an ops hackathon the deadline is the end of the scoring window.
 - **Workers.** Keep the worker target at the cap: in ops, watch tasks and fixes run side by side, each holding the
   `@<service>` entries of what it may change; in a game, analysis and strategy tasks run beside the one player.
-- **Runners.** Leads on runners of an older release cannot create tasks of kind `ops`, which their bridge does not know;
-  update the runners with the hub.
+- **Runners.** A lead on a runner of an older release plans ops work as kind `code`, since its bridge does not know kind
+  `ops`, so those tasks get reviews and the no-tests rule; update the runners with the hub.
 
 ## Unattended operation
 

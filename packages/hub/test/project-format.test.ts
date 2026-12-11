@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  type BlockedKind,
   NO_TESTS_LINE,
   PROTOCOL_VERSION,
   type ProjectFormat,
   type RawRunnerEvent,
   type SubmissionCheck,
+  type Task,
+  type TaskStatus,
 } from '@agflow/core';
 import { getAttempt, updateAttempt } from '../src/attempt-store';
 import { RUNNER_BRIEF_LIMIT, buildBrief, composeTaskPack, situationReport } from '../src/brief';
@@ -17,12 +20,14 @@ import { setDeadline } from '../src/project';
 import { projectFormat, setProjectFormat } from '../src/project-format';
 import { resetProject } from '../src/reset';
 import { requestSubmission } from '../src/submissions';
-import { getTask, listTasks, move } from '../src/task-store';
+import { nudgeIdleLead, readySet } from '../src/scheduler';
+import { getTask, heldPaths, listTasks, move, overlappingPathHolder } from '../src/task-store';
 import { claimTask, createTasks, submitTask } from '../src/tasks';
 import {
   type RunnerAttempt,
   addAgent,
   addLeadNote,
+  addRunner,
   addRunnerAttempt,
   addRunnerLead,
   createTestContext,
@@ -64,6 +69,7 @@ function busyLeadBrief(format: ProjectFormat): { brief: string; report: string }
     submitTask(ctx, task.id, worker, { summary: 'done', evidence: [] });
   }
   const next = addRunnerLead(ctx);
+  ctx.db.query('UPDATE runners SET protocol = $p WHERE id = $id').run({ p: PROTOCOL_VERSION, id: next.agent.runnerId });
   return { brief: buildBrief(ctx, next.agent), report: situationReport(ctx) };
 }
 
@@ -85,17 +91,27 @@ describe('the project format', () => {
     const told = listMessages(ctx, { target: 'lead' }).map((message) => message.body);
     expect(told).toHaveLength(2);
     expect(told).toContainEqual(expect.stringContaining("The project's format is now ops."));
+    // A runner lead's brief came with its attempt: it reads the new lines now, not at its next rotation.
+    for (const body of told) expect(body).toContain('call `get_brief` to read them now');
   });
 });
 
+/** The runner protocol whose bridge first knows the task kind ops. */
+const OPS_PROTOCOL = 5;
+
+/** A runner lead's brief in a project of the format, on a runner of the protocol. */
+function leadBrief(format: ProjectFormat, protocol = OPS_PROTOCOL, config: Parameters<typeof createTestContext>[0] = {}) {
+  const { ctx } = createTestContext(config);
+  setProjectFormat(ctx, format, 'user:alice');
+  const { agent } = addRunnerLead(ctx);
+  ctx.db.query('UPDATE runners SET protocol = $p WHERE id = $id').run({ p: protocol, id: agent.runnerId });
+  return buildBrief(ctx, agent);
+}
+
 describe("the lead's guide per format", () => {
-  test('a game and an ops hackathon replace the skeleton line and the demo-polish order, and keep the general lines', () => {
+  test('a game and an ops hackathon replace the product-only lines, and keep the general lines', () => {
     const briefs = Object.fromEntries(
-      (['product', 'game', 'ops'] as const).map((format) => {
-        const { ctx } = createTestContext();
-        setProjectFormat(ctx, format, 'user:alice');
-        return [format, buildBrief(ctx, addRunnerLead(ctx).agent)];
-      }),
+      (['product', 'game', 'ops'] as const).map((format) => [format, leadBrief(format)]),
     ) as Record<ProjectFormat, string>;
     const productOnly = [
       '- First plan one skeleton task that the others depend on',
@@ -106,30 +122,66 @@ describe("the lead's guide per format", () => {
     for (const line of productOnly) expect(briefs.product).toContain(line);
     for (const format of ['game', 'ops'] as const) {
       expect([format, productOnly.filter((line) => briefs[format].includes(line))]).toEqual([format, []]);
-      // The general lines stay.
-      for (const general of ['- An acceptance criterion is a result a stranger can check', '- Keep as many ready, independent tasks']) {
-        expect([format, briefs[format].includes(general)]).toEqual([format, true]);
+      // The general lines stay, the checklist's and the shared files' without what only a product has.
+      for (const general of [
+        '- Before you plan, read the whole goal with `get_goal` and SPEC.md in the repository.\n',
+        '- An acceptance criterion is a result a stranger can check',
+        '- Keep as many ready, independent tasks',
+        '- Give every shared file one owner; name in the objective any line a task must add to one.\n',
+      ]) {
+        expect([format, general, briefs[format].includes(general)]).toEqual([format, general, true]);
       }
     }
-    expect(briefs.game).toContain("- This is a game hackathon: a bot plays through the organisers' API");
-    expect(briefs.game).toContain('every task that plays owns `@game`, so agflow never runs two together');
-    expect(briefs.game).toContain('- Keep one player task running while games are open');
-    expect(briefs.game).toContain('Before the final rounds, point the bot at the final server; then fix only crashes.');
-    expect(briefs.ops).toContain('- This is a live-operations hackathon');
-    expect(briefs.ops).toContain('- Plan tasks of kind ops');
+    expect(briefs.game).toContain("- Game hackathon: a bot plays via the organisers' API; only its leaderboard score counts.");
+    expect(briefs.game).toContain('- Every task that plays owns `@game`: agflow runs one at a time');
+    expect(briefs.game).toContain('- Keep one player task running while games run');
+    expect(briefs.game).toContain('For the finals, switch to the final server and fix only crashes.');
+    expect(briefs.ops).toContain('- Live-operations hackathon');
+    expect(briefs.ops).toContain('- Plan tasks of kind ops: each investigates or fixes one symptom');
     expect(briefs.ops).toContain('- First plan a survey');
     expect(briefs.ops).toContain('- Fix in this order: restore service');
-    expect(briefs.ops).not.toContain('game hackathon');
-    expect(briefs.game).not.toContain('live-operations');
+    expect(briefs.ops).not.toContain('Game hackathon');
+    expect(briefs.game).not.toContain('Live-operations');
+  });
+
+  test('an ops lead hears that ops tasks skip the no-tests rule and review; one on an older runner plans kind code', () => {
+    const on = { autoAccept: true, review: true };
+    const accept = '- Ops tasks are accepted though their check ran no tests';
+    expect(leadBrief('ops', OPS_PROTOCOL, on)).toContain(`${accept}, and get no review.\n`);
+    expect(leadBrief('ops', OPS_PROTOCOL, { autoAccept: true })).toContain(`${accept}.\n`);
+    expect(leadBrief('ops', OPS_PROTOCOL)).not.toContain(accept);
+    for (const format of ['product', 'game'] as const) expect(leadBrief(format, OPS_PROTOCOL, on)).not.toContain(accept);
+    // A v0.3.0 runner's bridge refuses kind ops before the call reaches the hub.
+    const old = leadBrief('ops', 4, on);
+    expect(old).toContain('- Plan tasks of kind code: each investigates or fixes one symptom');
+    expect(old).not.toContain('kind ops');
+    expect(old).not.toContain(accept);
+  });
+
+  test("no format's lead guide is longer than a product's, with the settings on or off and on any runner", () => {
+    for (const on of [true, false]) {
+      const config = { autoAccept: on, autoMerge: on, review: on };
+      const product = section(leadBrief('product', OPS_PROTOCOL, config), '## Your duties as lead').length;
+      for (const format of ['game', 'ops'] as const) {
+        for (const protocol of [4, OPS_PROTOCOL]) {
+          const guide = section(leadBrief(format, protocol, config), '## Your duties as lead').length;
+          expect([format, on, protocol, guide <= product]).toEqual([format, on, protocol, true]);
+        }
+      }
+    }
   });
 
   test("a successor lead's brief on a busy board does not grow in any format: the same newest rules fit", () => {
+    const product = busyLeadBrief('product');
+    const productRules = section(product.brief, '## Standing rules from people').length;
     for (const format of ['product', 'game', 'ops'] as const) {
       const { brief, report } = busyLeadBrief(format);
       expect([format, brief.length <= RUNNER_BRIEF_LIMIT]).toEqual([format, true]);
       expect([format, brief.includes(`\n\n${report}\n\n## Messages`)]).toEqual([format, true]);
       const rules = section(brief, '## Standing rules from people');
       expect([format, rules.match(/Rule \d/g)]).toEqual([format, ['Rule 4', 'Rule 3']]);
+      // The rules get at least the room they get in a product's brief.
+      expect([format, rules.length >= productRules]).toEqual([format, true]);
     }
   });
 });
@@ -263,5 +315,63 @@ describe('the demo check per format', () => {
       });
       expect([format, ensureDemoCheck(ctx) !== null]).toEqual([format, format === 'product']);
     }
+  });
+});
+
+describe('the idle nudge per format', () => {
+  test("a game's or an ops hackathon's lead plans in its guide's order, not the product's", () => {
+    for (const format of ['game', 'ops'] as const) {
+      const { ctx, clock } = createTestContext();
+      setProjectFormat(ctx, format, 'user:alice');
+      addRunnerLead(ctx);
+      // Its runner's one slot holds the lead's own worker; R-2 has two free slots and nothing is ready.
+      ctx.db.run("UPDATE runners SET capacity = 1 WHERE id = 'R-1'");
+      addRunner(ctx);
+      updateGoal(ctx, { text: 'Play.', baseVersion: 0 }, 'user:alice');
+      expect(nudgeIdleLead(ctx)).toBeNull();
+      clock.advance(ctx.config.idleNudgeMs);
+      const body = nudgeIdleLead(ctx)?.body ?? '';
+      expect([format, body]).toEqual([format, expect.stringContaining('Once it is, plan in the order your guide gives.')]);
+      expect([format, body.includes('demo polish'), body.includes('jury')]).toEqual([format, false, false]);
+    }
+  });
+});
+
+describe('exclusive resources and path holders', () => {
+  test('a task holds its @ resources only while its agent may use them, and its files until its work is in', () => {
+    const held = (status: TaskStatus, blockedKind: BlockedKind | null = null, autoMerge = false) =>
+      heldPaths({ status, blockedKind, ownedPaths: ['@game', 'src/bot/**'] }, autoMerge);
+    for (const status of ['claimed', 'working'] as const) expect(held(status)).toEqual(['@game', 'src/bot/**']);
+    expect(held('blocked', 'takeover')).toEqual(['@game', 'src/bot/**']);
+    expect(held('blocked', 'paused')).toEqual(['@game', 'src/bot/**']);
+    for (const status of ['submitted', 'checking', 'reviewing'] as const) expect(held(status)).toEqual(['src/bot/**']);
+    expect(held('blocked', 'branch_moved')).toEqual(['src/bot/**']);
+    expect(held('accepted', null, true)).toEqual(['src/bot/**']);
+    expect(held('accepted')).toEqual([]);
+    expect(held('ready')).toEqual([]);
+  });
+
+  test('the next player starts once the last one has submitted, whatever case it names the resource in', () => {
+    const { ctx } = createTestContext();
+    const [player, next, bot] = createTasks(
+      ctx,
+      [
+        newTask({ title: 'Play 1', ownedPaths: ['@game', 'src/bot/**'] }),
+        newTask({ title: 'Play 2', ownedPaths: ['@GAME'] }),
+        newTask({ title: 'Bot', ownedPaths: ['src/bot/loop.ts'] }),
+      ],
+      'user:alice',
+    ) as [Task, Task, Task];
+    const worker = addAgent(ctx, 'bob');
+    claimTask(ctx, player.id, worker);
+    expect(overlappingPathHolder(ctx, next)?.id).toBe(player.id);
+    expect(readySet(ctx).map((task) => task.id)).not.toContain(next.id);
+    submitTask(ctx, player.id, worker, { summary: 'Played.', evidence: [] });
+    expect(getTask(ctx, player.id).status).toBe('submitted');
+    expect(overlappingPathHolder(ctx, next)).toBeNull();
+    expect(readySet(ctx).map((task) => task.id)).toContain(next.id);
+    // Its files stay held until the work is in.
+    expect(overlappingPathHolder(ctx, bot)?.id).toBe(player.id);
+    expect(readySet(ctx).map((task) => task.id)).not.toContain(bot.id);
   });
 });

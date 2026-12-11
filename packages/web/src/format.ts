@@ -793,6 +793,14 @@ export function concernsAttempt(event: Pick<HubEvent, 'subject' | 'data'>, attem
   return event.data.attemptId === attemptId || event.subject === attemptId;
 }
 
+/**
+ * An event that may change the project's format: a change, or a project reset, which starts a project of format product
+ * unless it records another.
+ */
+export function formatChanged(event: Pick<HubEvent, 'type'>): boolean {
+  return event.type === 'project.format_set' || event.type === 'project.reset';
+}
+
 /** Merges live and loaded events without duplicates, newest first. */
 export function mergeEvents(...lists: HubEvent[][]): HubEvent[] {
   const byId = new Map<number, HubEvent>();

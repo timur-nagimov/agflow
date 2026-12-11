@@ -45,9 +45,17 @@ describe('exclusive resources (@ owned paths)', () => {
     expect(restoreSet(task(['certs/a.pem']))).not.toContain('*.pem');
   });
 
-  test('they reach the overlap check unchanged: the same name overlaps, files and other names do not', () => {
+  test('the overlap check compares them by name: the same name in any case overlaps, files and other names do not', () => {
     expect(pathsOverlap(['@game'], ['@game'])).toBe(true);
+    expect(pathsOverlap(['@game'], ['@Game'])).toBe(true);
+    expect(pathsOverlap(['src/**', '@GAME'], ['@game'])).toBe(true);
     expect(pathsOverlap(['@game', 'src/bot/**'], ['src/strategy/**'])).toBe(false);
+    // A name is no prefix of another, and no glob, however wide, takes in a resource.
+    for (const other of ['@gamer', '@game-2', '**', '*', '?game', '**/*.py', '*.md']) {
+      expect([other, pathsOverlap(['@game'], [other]), pathsOverlap([other], ['@game'])]).toEqual([other, false, false]);
+    }
+    // Files still overlap as before.
+    expect(pathsOverlap(['@game', 'src/**'], ['src/bot/**'])).toBe(true);
     expect(sharedResources(['@game', 'src/**'], ['@GAME', '@payments'])).toEqual(['@game']);
     expect(sharedResources(['@game'], ['@game-2', 'src/**'])).toEqual([]);
   });

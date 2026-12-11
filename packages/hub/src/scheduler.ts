@@ -49,6 +49,7 @@ import { failedMerges, queueMerges } from './merges';
 import { insertMessage } from './messages';
 import { placementSnapshot } from './placement';
 import { getProject, getStaffing, setVendorPreference, setWorkerTarget } from './project';
+import { projectFormat } from './project-format';
 import { listAccounts, markOwnerAwayTold, probeUnknownResets } from './quota';
 import { type ClockCheck, checkClock } from './recovery';
 import { expireReviews, tasksUnderReview } from './review';
@@ -56,7 +57,7 @@ import { TAKES_SLOT_SQL } from './runners';
 import { expireSubmissions } from './submissions';
 import { type StallDecisions, judgeStalls } from './supervisor';
 import { expireHandbacks } from './takeover';
-import { getTask, isPathHolder, listTasks, unmetDependencies } from './task-store';
+import { getTask, heldPaths, listTasks, unmetDependencies } from './task-store';
 import { sweepLeases } from './tasks';
 
 /**
@@ -144,7 +145,9 @@ function candidateOf(ctx: HubContext, task: Task, columns: { holdUntil: number |
 export function readySet(ctx: HubContext, waiting?: Map<string, string>): TaskCandidate[] {
   const tasks = listTasks(ctx);
   const columns = dispatchColumns(ctx);
-  const pathHolders = tasks.filter((task) => isPathHolder(task, ctx.config.autoMerge === true));
+  const pathHolders = tasks
+    .map((task) => ({ id: task.id, ownedPaths: heldPaths(task, ctx.config.autoMerge === true) }))
+    .filter((holder) => holder.ownedPaths.length > 0);
   const context = { now: ctx.now(), maxAttempts: ctx.config.maxAttempts, pathHolders };
   const parked = parkedTasks(ctx);
   const ready = tasks.flatMap((task) => {
@@ -731,6 +734,16 @@ const NUDGE_PLAN =
   'and gaps agents named, missing tests, demo polish, then new features a jury would notice. In the last hour before ' +
   'the deadline, plan only fixes.';
 
+/** Where NUDGE_PLAN's product order starts: a game's or an ops hackathon's lead takes its order from its guide. */
+const PRODUCT_ORDER = 'Once it is, plan in this order:';
+
+/** NUDGE_PLAN for the project's format (project-format.ts). */
+function nudgePlan(ctx: HubContext): string {
+  const cut = NUDGE_PLAN.indexOf(PRODUCT_ORDER);
+  if (projectFormat(ctx) === 'product' || cut === -1) return NUDGE_PLAN;
+  return `${NUDGE_PLAN.slice(0, cut)}Once it is, plan in the order your guide gives.`;
+}
+
 /** Concrete scheduler waits, rather than another request to manufacture a backlog. */
 function idleWaitLines(ctx: HubContext): string[] {
   const waiting = new Map<string, string>();
@@ -803,7 +816,7 @@ export function nudgeIdleLead(ctx: HubContext): Message | null {
       body:
         `Only ${load.dispatchable} ready task(s) are dispatchable${parked > 0 ? ` and ${parked} parked` : ''}, fewer ` +
         `than the ${workerSlots(load)} worker slot(s) (${load.running} running, ${load.freeSlots} free).\n` +
-        `${lines.join('\n')}\n\n${NUDGE_PLAN}` +
+        `${lines.join('\n')}\n\n${nudgePlan(ctx)}` +
         (waits.length ? `\n\n${waits.join('\n')}` : ''),
     });
   });

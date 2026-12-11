@@ -15,8 +15,9 @@ export function projectFormat(ctx: HubContext): ProjectFormat {
 }
 
 /**
- * PUT /api/project/format: sets the project's format and tells the lead, whose guide follows it from its next brief;
- * repeating the current format is a no-op. Returns the format.
+ * PUT /api/project/format: sets the project's format and tells the lead, whose guide follows it from its next brief,
+ * to read that brief now: a runner lead's brief came with its attempt. Repeating the current format is a no-op. Returns
+ * the format.
  */
 export function setProjectFormat(ctx: HubContext, format: ProjectFormat, actor: string): ProjectFormat {
   return tx(ctx, (emit) => {
@@ -26,8 +27,8 @@ export function setProjectFormat(ctx: HubContext, format: ProjectFormat, actor: 
       from: 'system',
       to: 'lead',
       body:
-        `The project's format is now ${format}. A lead's brief carries that format's planning lines from now on; ` +
-        'plan for it.',
+        `The project's format is now ${format}. A lead's brief carries that format's planning lines from now on: ` +
+        'call `get_brief` to read them now, and plan for it.',
     });
     return format;
   });

@@ -1,6 +1,7 @@
 import type { ProjectFormat } from '@agflow/core';
 import { api } from '../api';
 import { Section } from '../components';
+import { formatChanged } from '../format';
 import { useAction, useData } from '../hooks';
 
 /** What each format means, as the selector says it. */
@@ -15,7 +16,7 @@ const FORMATS: Record<ProjectFormat, string> = {
  * checks. agflow start sets it; people change it here.
  */
 export function FormatSelector() {
-  const format = useData(() => api.format(), [], { relevant: (event) => event.type === 'project.format_set' });
+  const format = useData(() => api.format(), [], { relevant: formatChanged });
   const action = useAction();
   const current = format.data;
   return (

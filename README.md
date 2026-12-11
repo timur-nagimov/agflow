@@ -220,14 +220,15 @@ three, and people change it later on the web Goal page (or with `PUT /api/projec
   the order restore, cause, recurrence, alert. No demo checks, and no stack rule unless `--stack` is given.
 
 The format changes only the lead's guide (the game and ops lines take the place of the product-only ones, so its brief
-does not grow), the seeds and the demo check; the hub stores it as `project.format_set` events, without a migration.
+does not grow) and the idle nudge's planning order, the seeds and the demo check; the hub stores it as
+`project.format_set` events, without a migration. A change tells the lead to read its brief again (`get_brief`).
 
 **Tasks of kind `ops`** do their work on a live system (a game server, a stand) rather than in the repository. Their
 worker hears that it acts on the live stand: change only what the contract names, write how to undo each change
 before making it, check the service's health and traffic after it, and log it in `docs/ops-log/<task id>.md`. The hub
 never sends an ops task to an agent review (`AGFLOW_REVIEW`), and with `AGFLOW_AUTO_ACCEPT` it accepts one whose check
-passed even when the check ran no tests. Leads on runners of an older release cannot create them: their bridge does not
-know the kind yet.
+passed even when the check ran no tests. A lead on a runner of an older release (runner protocol 4), whose bridge does
+not know the kind, is told to plan such work as kind `code`.
 
 ## Runner permissions and risks
 
@@ -309,7 +310,10 @@ Protected paths are matched case-insensitively. The runner restores them before 
 **Exclusive resources.** An owned path that starts with `@`, such as `@game` (the team's game token) or `@payments` (a
 service on a stand), names a thing outside git that one task at a time may use: `@` and a name of letters, digits, `.`,
 `_` or `-`. No protected-path rule reads it, and it earns no exemption. Two tasks that name the same one never run at
-once. A runner worker's task pack lists them under "Exclusive resources you hold", apart from its owned paths.
+once; names compare without case (`@Game` is `@game`), and a resource never overlaps a file path or glob. A task holds
+its resources only while it is claimed or working, or a person took it over or stopped it: once it submits, the next
+task that names them may start, while its files stay held until its work is in. A runner worker's task pack lists them
+under "Exclusive resources you hold", apart from its owned paths.
 
 **Greenfield files.** On a runner with the open profile, agents may change `.env*` files, `.gitattributes`, `.github/workflows/**`, `bunfig.toml`, `.npmrc`, `.tool-versions`, `.agflow/config.json`, `AGENTS.md` and `CLAUDE.md` in any task. The rest of `.agflow/` stays protected. A task whose owned paths include these files goes only to such a runner, instead of to live chats.
 

@@ -25,6 +25,7 @@ import { listStandingRules, unreadFor } from './messages';
 import { getProject } from './project';
 import { projectFormat } from './project-format';
 import { REVIEW, type ReviewTarget, reviewTarget, tasksUnderReview } from './review';
+import { findRunnerRow } from './runners';
 import { dispatchHold, loadLines, waitReasons, workerLoad } from './scheduler';
 import { AUTO_ACCEPT, gapLines } from './submission-store';
 import { findTask, listTaskNotes, listTasks } from './task-store';
@@ -78,48 +79,59 @@ const WORKER_GUIDE = `## How to work with agflow
 - Finish with \`submit\`, or use \`declare_blocked\`, \`declare_impossible\` or \`release_task\`.
 - Before a long pause, write a handoff note with \`write_handoff\`.`;
 
-// The lines of the lead's guide that fit only a product, which a game or an ops hackathon drops or replaces
-// (formatGuide). The lead's first prompt still sends it to the whole goal and SPEC.md before it plans.
-const CHECKLIST_LINE = `- Before you plan, read the whole goal with \`get_goal\` and SPEC.md in the repository. Post a checklist of its requirements once as a goal note (\`add_goal_note\`), then one short note per requirement covered, such as "R3 covered: T-12".`;
+// The lines of the lead's guide that fit only a product, which a game or an ops hackathon shortens or replaces
+// (formatGuide).
+const READ_GOAL = 'Before you plan, read the whole goal with `get_goal` and SPEC.md in the repository.';
+const CHECKLIST_LINE = `- ${READ_GOAL} Post a checklist of its requirements once as a goal note (\`add_goal_note\`), then one short note per requirement covered, such as "R3 covered: T-12".`;
 const SHARED_FILES_LINE = `- Give every shared file (router, settings, navigation, manifest) one owner; have the skeleton pick features up from their own files, and name in the objective any line a task must add to one.`;
 const SKELETON_LINE = `- First plan one skeleton task that the others depend on: layout, build, the check and demo scripts, a first test so that the check runs tests, AGENTS.md conventions (kind curation: only such tasks may change AGENTS.md). Put the interface contracts (API shapes, data models, file layout) into the objectives.`;
 const PLAN_ON_LINE = `- When the spec is covered, keep planning until the deadline, in this order: requirements docs/STATUS.md does not show working, defects from the latest demo check and gaps agents named, missing tests, demo polish, then new features a jury would notice. In the last hour, plan only fixes.`;
-
-/** The lead's lines of a game and of an ops hackathon: start in place of SKELETON_LINE, then in place of PLAN_ON_LINE. */
-const FORMAT_LEAD_LINES: Readonly<Record<Exclude<ProjectFormat, 'product'>, { start: string; then: string }>> = {
-  game: {
-    start: [
-      "- This is a game hackathon: a bot plays through the organisers' API, and only its leaderboard score counts.",
-      '- First plan one skeleton task: an API client from the docs; a bot loop logging each request, response and decision to logs/; scripts/play.sh, playing on GAME_URL with the token in GAME_TOKEN; offline tests; a simulator or log replay if the docs allow.',
-      '- Only one client may use the team token at once: every task that plays owns `@game`, so agflow never runs two together; a long player gets a check entry for scripts/play.sh with a long timeoutS, so it is not taken for a hung tool.',
-    ].join('\n'),
-    then: [
-      "- Keep one player task running while games are open: it plays the newest main, restarts after each merge, and every 20 minutes writes the score, errors and other teams' moves to docs/games/.",
-      '- Change strategy on evidence: analysis tasks read logs and reports; a strategy task changes one thing, predicts the score, and is kept only if games confirm it. Before the final rounds, point the bot at the final server; then fix only crashes.',
-    ].join('\n'),
-  },
-  ops: {
-    start: [
-      "- This is a live-operations hackathon: the team's stand is production, a checker scores its uptime every second, and failures are injected while you work. Restoring service beats completeness.",
-      '- Plan tasks of kind ops: each investigates or fixes one symptom on the stand. Give each the owned path `@<service>` for every service it may change, so two agents never change one service at once.',
-      '- First plan a survey: the services, how to reach them, their logs, metrics and health, into docs/STATE.md, with scripts for common checks; then keep two or three watch tasks looking for failing traffic and new symptoms.',
-    ].join('\n'),
-    then: '- Fix in this order: restore service (restart, roll back, scale, revert config), find the cause, stop it recurring, add the alert or log that would have shown it.',
-  },
+/** CHECKLIST_LINE and SHARED_FILES_LINE without what only a product has: a checklist of a spec, a product's skeleton. */
+const FORMAT_GENERAL_LINES = {
+  checklist: `- ${READ_GOAL}`,
+  sharedFiles: '- Give every shared file one owner; name in the objective any line a task must add to one.',
 };
 
 /**
- * A lead's guide for the project's format: a game or an ops hackathon drops the requirements checklist and the shared
- * files line, and has its own lines for the skeleton and for what to plan once the spec is covered, so its guide is no
- * longer than a product's.
+ * The lead's lines of a game and of an ops hackathon: start in place of SKELETON_LINE, then in place of PLAN_ON_LINE.
+ * The ops lines name the kind the lead plans work on the stand as: ops, or code where its bridge lacks ops.
  */
-function formatGuide(guide: string, format: ProjectFormat): string {
+type FormatLines = (kind: 'ops' | 'code') => { start: string; then: string };
+const FORMAT_LEAD_LINES: Readonly<Record<Exclude<ProjectFormat, 'product'>, FormatLines>> = {
+  game: () => ({
+    start: [
+      "- Game hackathon: a bot plays via the organisers' API; only its leaderboard score counts.",
+      '- First plan one skeleton task: an API client, a bot loop logging every request, response and decision to logs/, scripts/play.sh (GAME_URL, GAME_TOKEN), offline tests, a simulator or log replay.',
+      '- Every task that plays owns `@game`: agflow runs one at a time; the team token allows one client. Give a long player a check entry for scripts/play.sh with a long timeoutS.',
+    ].join('\n'),
+    then: [
+      "- Keep one player task running while games run: it plays the newest main, restarts after each merge, and every 20 min writes score, errors and rivals' moves to docs/games/.",
+      '- Change strategy on evidence: analysis tasks read logs; a strategy task changes one thing, predicts the score and stays only if games confirm it. For the finals, switch to the final server and fix only crashes.',
+    ].join('\n'),
+  }),
+  ops: (kind) => ({
+    start: [
+      "- Live-operations hackathon: the team's stand is production, a checker scores its uptime every second, and failures are injected while you work. Restoring service beats completeness.",
+      `- Plan tasks of kind ${kind}: each investigates or fixes one symptom on the stand. Give each the owned path \`@<service>\` for every service it may change, so two agents never change one at once.`,
+      '- First plan a survey: the services, how to reach them, their logs, metrics and health, into docs/STATE.md, with scripts for common checks; then keep two or three watch tasks looking for failing traffic and new symptoms.',
+    ].join('\n'),
+    then: '- Fix in this order: restore service (restart, roll back, scale, revert config), find the cause, stop it recurring, add the alert or log that would have shown it.',
+  }),
+};
+
+/**
+ * A lead's guide for the project's format: a game or an ops hackathon keeps the general part of the checklist and the
+ * shared files lines, and has its own lines for the skeleton and for what to plan once the spec is covered, so its
+ * guide is no longer than a product's. opsKind is false for a lead whose bridge does not know kind ops: it plans
+ * such work as kind code.
+ */
+function formatGuide(guide: string, format: ProjectFormat, opsKind: boolean): string {
   if (format === 'product') return guide;
-  const { start, then } = FORMAT_LEAD_LINES[format];
+  const { start, then } = FORMAT_LEAD_LINES[format](opsKind ? 'ops' : 'code');
   return guide
-    .replace(`${CHECKLIST_LINE}\n`, '')
+    .replace(CHECKLIST_LINE, () => FORMAT_GENERAL_LINES.checklist)
     .replace(SKELETON_LINE, () => start)
-    .replace(`${SHARED_FILES_LINE}\n`, '')
+    .replace(SHARED_FILES_LINE, () => FORMAT_GENERAL_LINES.sharedFiles)
     .replace(PLAN_ON_LINE, () => then);
 }
 
@@ -190,14 +202,28 @@ const REVIEW_LINE =
   "- The hub requests review of each task's first green submission, preferring the other vendor with fallback/timeouts. " +
   "Rejections return to the author; follow-ups come to you. People's mandatory vendor/review requirements still apply.";
 const AUTO_MERGE_LINE = '- agflow merges accepted work into main itself; a conflict sends the task back to its author.';
+/** In an ops hackathon, after AUTO_ACCEPT_LINE: tasks of kind ops are left out of its no-tests rule and of review. */
+const OPS_ACCEPT_LINE = '- Ops tasks are accepted though their check ran no tests';
+
+/**
+ * The oldest runner protocol whose bridge knows the task kind ops: older bridges refuse create_tasks with it before it
+ * reaches the hub. v0.3.0 runners speak protocol 4; the first release of protocol 5 brings the kind.
+ */
+const OPS_KIND_MIN_PROTOCOL = 5;
 
 /**
  * The lead's guide for the project's format (formatGuide), with the line of each of AGFLOW_AUTO_ACCEPT, AGFLOW_REVIEW
- * and AGFLOW_AUTO_MERGE that is on.
+ * and AGFLOW_AUTO_MERGE that is on. runnerProtocol is a runner lead's runner's, which says whether its bridge knows
+ * the kind ops; a live lead's bridge is taken to.
  */
-function leadGuide(ctx: HubContext, guide: string): string {
-  const lines = [formatGuide(guide, projectFormat(ctx))];
+function leadGuide(ctx: HubContext, guide: string, runnerProtocol: number | null = null): string {
+  const format = projectFormat(ctx);
+  const opsKind = runnerProtocol === null || runnerProtocol >= OPS_KIND_MIN_PROTOCOL;
+  const lines = [formatGuide(guide, format, opsKind)];
   if (ctx.config.autoAccept) lines.push(AUTO_ACCEPT_LINE);
+  if (ctx.config.autoAccept && format === 'ops' && opsKind) {
+    lines.push(`${OPS_ACCEPT_LINE}${ctx.config.review ? ', and get no review' : ''}.`);
+  }
   if (ctx.config.autoAccept && ctx.config.review) lines.push(REVIEW_LINE);
   if (ctx.config.autoMerge) lines.push(AUTO_MERGE_LINE);
   return lines.join('\n');
@@ -294,7 +320,8 @@ function runnerBrief(ctx: HubContext, agent: Agent): string {
   const before = [`# agflow brief for ${agent.id}`, intro];
   if (project.paused) before.push(PAUSED);
   const task = attempt?.taskId ? findTask(ctx, attempt.taskId) : null;
-  before.push(lead ? leadGuide(ctx, RUNNER_LEAD_GUIDE) : review ? RUNNER_REVIEW_GUIDE : workerGuide(RUNNER_WORKER_GUIDE, task));
+  const protocol = attempt?.runnerId ? (findRunnerRow(ctx, attempt.runnerId)?.protocol ?? null) : null;
+  before.push(lead ? leadGuide(ctx, RUNNER_LEAD_GUIDE, protocol) : review ? RUNNER_REVIEW_GUIDE : workerGuide(RUNNER_WORKER_GUIDE, task));
   if (!lead) before.push(runnerTask(ctx, attempt, review));
   const successor = attempt !== null && isSuccessor(ctx, attempt);
   const handoff = lead ? leadHandoffSection(ctx) : successor ? handoffSection(ctx, attempt) : null;
